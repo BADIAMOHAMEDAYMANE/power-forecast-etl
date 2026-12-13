@@ -14,44 +14,26 @@ Couche bronze : on écrit la réponse brute en Parquet et on ne la modifie plus 
 from __future__ import annotations
 
 import io
-import time
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
 
 import pandas as pd
-import requests
+
+from power_forecast.extract.common import get_with_retry, write_atomic
 
 BASE_URL = "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets"
 DATASET_DEFINITIVE = "eco2mix-national-cons-def"
 DATASET_REALTIME = "eco2mix-national-tr"
 COLUMNS = ["date", "heure", "date_heure", "consommation", "prevision_j1", "nature"]
-RETRY_STATUS = {429, 500, 502, 503, 504}  # codes d'erreur qui méritent un nouvel essai
 DEFINITIVE = "Données définitives"
 TIMEOUT_S = 60
 
 
-def _get_parquet(url: str, params: dict | None = None, attempts: int = 3) -> pd.DataFrame:
-    """Appelle l'API et renvoie la réponse Parquet sous forme de DataFrame.
-
-    - erreur réseau, 429 ou 5xx : on attend 2 s, puis 4 s, et on réessaie ;
-    - 400 ou 404 : c'est notre requête qui est fausse, on plante tout de suite ;
-    - après `attempts` échecs, l'exception remonte.
-    """
-    for attempt in range(1, attempts + 1):
-        try:
-            resp = requests.get(url, params=params, timeout=TIMEOUT_S)
-        except (requests.Timeout, requests.ConnectionError):
-            if attempt == attempts:
-                raise
-            time.sleep(2**attempt)
-            continue
-        if resp.status_code in RETRY_STATUS and attempt < attempts:
-            time.sleep(2**attempt)
-            continue
-        resp.raise_for_status()
-        return pd.read_parquet(io.BytesIO(resp.content))
-    raise RuntimeError(f"Échec après {attempts} tentatives : {url}")
+def _get_parquet(url: str, params: dict | None = None) -> pd.DataFrame:
+    """Appelle l'API (avec réessais, voir common.get_with_retry) et lit la réponse Parquet."""
+    resp = get_with_retry(url, params, timeout=TIMEOUT_S)
+    return pd.read_parquet(io.BytesIO(resp.content))
 
 
 def fetch_month(dataset: str, year: int, month: int) -> pd.DataFrame:
@@ -89,13 +71,6 @@ def _months(start: date, end: date) -> Iterator[tuple[int, int]]:
         year, month = (year + 1, 1) if month == 12 else (year, month + 1)
 
 
-def _write_atomic(df: pd.DataFrame, path: Path) -> None:
-    """Écrit dans un fichier temporaire puis renomme : jamais de fichier à moitié écrit."""
-    tmp = path.with_suffix(".tmp")
-    df.to_parquet(tmp, index=False)
-    tmp.replace(path)
-
-
 def extract_definitive(start: date, end: date, bronze_dir: Path, force: bool = False) -> list[Path]:
     """Écrit un fichier par mois UTC : bronze/eco2mix/definitive/AAAA-MM.parquet.
 
@@ -120,7 +95,7 @@ def extract_definitive(start: date, end: date, bronze_dir: Path, force: bool = F
         df = fetch_month(DATASET_DEFINITIVE, year, month)
         if df.empty:
             continue
-        _write_atomic(df, path)
+        write_atomic(df, path)
         print(f"{path.name} : {len(df)} lignes")
         written.append(path)
     return written
@@ -135,5 +110,5 @@ def extract_realtime(bronze_dir: Path, run_date: date) -> Path:
     out_dir = bronze_dir / "eco2mix" / "realtime"
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{run_date}.parquet"
-    _write_atomic(fetch_realtime(), path)
+    write_atomic(fetch_realtime(), path)
     return path

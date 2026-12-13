@@ -1,38 +1,39 @@
 # Points météo utilisés pour calculer une température « nationale » pondérée.
 #
-# TODO (semaine 1, jour 3) : remplace les poids par la population des aires
-# d'attraction des villes (INSEE, zonage 2020) et cite la source dans docs/sources.md.
-# Les valeurs ci-dessous sont des ordres de grandeur en millions d'habitants, NON vérifiées.
+# Poids = population de l'aire d'attraction de la ville (zonage INSEE 2020), recensement
+# 2023, géographie au 01/01/2026. Source : INSEE, « Dossier complet », tableau POP T2,
+# https://www.insee.fr/fr/statistiques/2011101?geo=AAV2020-<code> (consulté le 13/12/2026).
+# Le code de l'aire est indiqué en commentaire. Détails dans docs/sources.md.
 cities:
-  - name: Paris
+  - name: Paris          # AAV2020-001
     latitude: 48.8566
     longitude: 2.3522
-    weight: 13.0
-  - name: Lyon
+    weight: 13320752
+  - name: Lyon           # AAV2020-002
     latitude: 45.7640
     longitude: 4.8357
-    weight: 2.3
-  - name: Marseille
+    weight: 2339329
+  - name: Marseille      # AAV2020-003, Marseille - Aix-en-Provence
     latitude: 43.2965
     longitude: 5.3698
-    weight: 1.9
-  - name: Lille
+    weight: 1917728
+  - name: Lille          # AAV2020-004, partie française
     latitude: 50.6292
     longitude: 3.0573
-    weight: 1.5
-  - name: Toulouse
+    weight: 1530624
+  - name: Toulouse       # AAV2020-005
     latitude: 43.6047
     longitude: 1.4442
-    weight: 1.5
-  - name: Bordeaux
+    weight: 1529112
+  - name: Bordeaux       # AAV2020-006
     latitude: 44.8378
     longitude: -0.5792
-    weight: 1.4
-  - name: Nantes
+    weight: 1426278
+  - name: Nantes         # AAV2020-008
     latitude: 47.2184
     longitude: -1.5536
-    weight: 1.0
-  - name: Strasbourg
+    weight: 1050815
+  - name: Strasbourg     # AAV2020-010, partie française
     latitude: 48.5734
     longitude: 7.7521
-    weight: 0.8
+    weight: 875163

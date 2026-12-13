@@ -62,7 +62,7 @@ gh repo create power-forecast-etl --private --source . --push
 - Fais passer `tests/test_transform.py`, une fonction à la fois, dans l'ordre du fichier.
 - Le plus dur : `fill_short_gaps` (un trou long ne doit pas être rempli à moitié).
 
-✅ Fini quand : `make test` affiche 11 tests verts.
+✅ Fini quand : `make test` est entièrement vert (les 11 tests de transformation, plus ceux de l'extraction).
 🎤 *« Combien d'heures a un jour local à Paris ? »* (23, 24 ou 25), et raconte les deux anomalies trouvées dans éCO2mix.
 
 ### Jour 5 : chargement et assemblage (`load/postgres.py`, `pipeline.py`)

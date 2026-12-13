@@ -86,11 +86,28 @@ Le 13/12/2026, l'archive renvoyait déjà des valeurs jusqu'à 23:00 UTC le jour
 
 - **Plusieurs lieux en un appel** : `latitude=48.8566,45.764&longitude=2.3522,4.8357` renvoie une liste, dans l'ordre des coordonnées.
 - Toujours `timezone=GMT` : les heures reviennent en UTC.
+- **Requêtes lourdes** : un an pour 8 villes = environ 2,5 Mo et 25 à 35 s de réponse. D'où un délai d'attente de 180 s dans le code.
+- **Plage autorisée** de l'API de prévisions archivées : du 01/01/2016 à aujourd'hui + 15 jours. Au-delà, l'API répond 400. Le code s'arrête donc à aujourd'hui.
 - Les coordonnées sont recalées sur la grille du modèle : Paris (48,8566 ; 2,3522) revient en (48,89 ; 2,29). Normal.
 
 ## 3. Populations (pondération de la température)
 
-À faire en semaine 1 (jour 3) : remplacer les poids de `config/cities.yaml` par la population des aires d'attraction des villes (INSEE, zonage 2020), puis citer ici le tableau INSEE utilisé (titre, lien, date de consultation).
+Chaque ville pèse selon la population de son **aire d'attraction** (zonage INSEE 2020 : la ville, sa banlieue et les communes dont une part importante des actifs y travaille).
+
+| Ville | Code de l'aire | Population 2023 |
+|---|---|---|
+| Paris | AAV2020-001 | 13 320 752 |
+| Lyon | AAV2020-002 | 2 339 329 |
+| Marseille - Aix-en-Provence | AAV2020-003 | 1 917 728 |
+| Lille (partie française) | AAV2020-004 | 1 530 624 |
+| Toulouse | AAV2020-005 | 1 529 112 |
+| Bordeaux | AAV2020-006 | 1 426 278 |
+| Nantes | AAV2020-008 | 1 050 815 |
+| Strasbourg (partie française) | AAV2020-010 | 875 163 |
+
+Source : INSEE, « Dossier complet » de chaque aire, tableau *POP T2 - Population en historique depuis 1968*, recensement 2023 (exploitation principale), géographie au 01/01/2026. URL : `https://www.insee.fr/fr/statistiques/2011101?geo=AAV2020-<code>`, consulté le 13/12/2026.
+
+Ces 8 aires réunissent environ 24 millions d'habitants, un bon tiers de la population française. Limite à connaître : la Bretagne, le Massif central et le pourtour méditerranéen hors Marseille sont peu représentés.
 
 ## Mentions à reprendre dans le README
 

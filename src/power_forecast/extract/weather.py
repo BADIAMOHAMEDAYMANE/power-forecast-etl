@@ -2,11 +2,12 @@
 
 Trois API, qui ne servent pas au même moment (voir docs/sources.md) :
 - archive             : météo observée (réanalyse), pour l'analyse ;
-- historical_forecast : prévisions archivées (au moins depuis mars 2021), pour ENTRAÎNER
-                        le modèle dans les mêmes conditions qu'en production ;
+- historical_forecast : prévisions archivées, pour ENTRAÎNER le modèle dans les mêmes
+                        conditions qu'en production ;
 - forecast            : prévision des prochains jours, pour PRÉDIRE demain.
 
 Limites de l'offre gratuite : 600 appels/min, 5 000/heure, 10 000/jour, usage non commercial.
+Une requête d'un an pour 8 villes pèse environ 2,5 Mo et met 25 à 35 s à répondre.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from pathlib import Path
 import pandas as pd
 
 from power_forecast.config import City
+from power_forecast.extract.common import get_with_retry, write_atomic
 
 URLS = {
     "archive": "https://archive-api.open-meteo.com/v1/archive",
@@ -31,27 +33,96 @@ RENAME = {
     "wind_speed_10m": "wind_speed_kmh",
     "cloud_cover": "cloud_cover_pct",
 }
+OUTPUT_COLUMNS = ["ts_utc", "city", "source", *RENAME.values()]
+TIMEOUT_S = 180  # une année pour 8 villes peut prendre plus de 30 s
+BACKOFF_S = 30.0  # Open-Meteo compte ses limites à la minute : on attend 30 s, puis 60 s
+
+
+def _to_long(payload: dict | list[dict], cities: list[City], source: str) -> pd.DataFrame:
+    """Transforme la réponse JSON d'Open-Meteo en format long : une ligne par heure et ville.
+
+    Avec plusieurs lieux, l'API renvoie une liste dans l'ordre des coordonnées envoyées ;
+    avec un seul lieu, elle renvoie un objet seul.
+    """
+    results = payload if isinstance(payload, list) else [payload]
+    if len(results) != len(cities):
+        raise ValueError(f"{len(results)} résultats reçus pour {len(cities)} villes")
+    frames = []
+    for city, result in zip(cities, results, strict=True):
+        hourly = result["hourly"]
+        df = pd.DataFrame({RENAME[v]: hourly[v] for v in HOURLY_VARS}, dtype="float64")
+        df.insert(0, "ts_utc", pd.to_datetime(hourly["time"], utc=True))  # timezone=GMT
+        df.insert(1, "city", city.name)
+        df.insert(2, "source", source)
+        frames.append(df)
+    return pd.concat(frames, ignore_index=True)[OUTPUT_COLUMNS]
 
 
 def fetch(cities: list[City], start: date, end: date, source: str) -> pd.DataFrame:
     """Télécharge la météo horaire de toutes les villes en UN appel.
 
-    TODO (semaine 1, jour 3) :
-    - l'API accepte plusieurs lieux : latitude=48.85,45.76&longitude=2.35,4.83 ;
-      elle renvoie alors une LISTE de résultats, dans le même ordre que les villes ;
-    - toujours passer timezone=GMT : on reste en UTC partout dans le projet ;
-    - pour `forecast`, utiliser forecast_days=2 au lieu de start_date/end_date ;
-    - format long en sortie : ts_utc (UTC, tz-aware), city, source + les colonnes de RENAME.
+    Toujours en UTC (timezone=GMT). Pour `forecast`, `start` et `end` sont ignorés :
+    on demande les 2 prochains jours (forecast_days=2).
+    Sortie au format long : ts_utc, city, source + les colonnes de RENAME.
     """
-    raise NotImplementedError
+    if source not in URLS:
+        raise ValueError(f"Source inconnue : {source} (attendu : {sorted(URLS)})")
+    params = {
+        "latitude": ",".join(str(c.latitude) for c in cities),
+        "longitude": ",".join(str(c.longitude) for c in cities),
+        "hourly": ",".join(HOURLY_VARS),
+        "timezone": "GMT",
+    }
+    if source == "forecast":
+        params["forecast_days"] = 2
+    else:
+        params["start_date"] = start.isoformat()
+        params["end_date"] = end.isoformat()
+    resp = get_with_retry(URLS[source], params, timeout=TIMEOUT_S, backoff_s=BACKOFF_S)
+    return _to_long(resp.json(), cities, source)
+
+
+def _year_is_complete(path: Path, year: int, cities: list[City]) -> bool:
+    """Vrai si le fichier va jusqu'au 31/12 23:00 UTC et contient exactement ces villes."""
+    existing = pd.read_parquet(path, columns=["ts_utc", "city"])
+    last_hour = pd.Timestamp(f"{year}-12-31T23:00:00Z")
+    same_cities = set(existing["city"]) == {c.name for c in cities}
+    return existing["ts_utc"].max() >= last_hour and same_cities
 
 
 def extract_weather(
-    cities: list[City], start: date, end: date, source: str, bronze_dir: Path
+    cities: list[City],
+    start: date,
+    end: date,
+    source: str,
+    bronze_dir: Path,
+    force: bool = False,
 ) -> list[Path]:
-    """Écrit bronze/weather/{source}/AAAA.parquet, un fichier par année.
+    """Écrit la météo dans la couche bronze et renvoie la liste des fichiers écrits.
 
-    TODO (semaine 1, jour 3) : découper la période par année (réponses plus petites),
-    même logique incrémentale que pour éCO2mix (l'année en cours est toujours retéléchargée).
+    - archive / historical_forecast : un fichier par année civile,
+      bronze/weather/{source}/AAAA.parquet, toujours du 1er janvier au 31 décembre
+      (ou à aujourd'hui pour l'année en cours). Une année déjà complète, avec les mêmes
+      villes, est sautée ; l'année en cours est toujours retéléchargée ;
+    - forecast : un instantané par exécution, bronze/weather/forecast/AAAA-MM-JJ.parquet.
     """
-    raise NotImplementedError
+    out_dir = bronze_dir / "weather" / source
+    out_dir.mkdir(parents=True, exist_ok=True)
+    today = date.today()
+
+    if source == "forecast":
+        path = out_dir / f"{today}.parquet"
+        write_atomic(fetch(cities, today, today, source), path)
+        return [path]
+
+    end = min(end, today)  # l'historique s'arrête à aujourd'hui (l'API refuse au-delà de J+15)
+    written = []
+    for year in range(start.year, end.year + 1):
+        path = out_dir / f"{year}.parquet"
+        if path.exists() and not force and _year_is_complete(path, year, cities):
+            continue
+        df = fetch(cities, date(year, 1, 1), min(date(year, 12, 31), end), source)
+        write_atomic(df, path)
+        print(f"{source}/{path.name} : {len(df)} lignes")
+        written.append(path)
+    return written

@@ -1,0 +1,113 @@
+"""Tests de l'extraction, sans réseau : on remplace requests.get par une fausse fonction."""
+
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+import requests
+
+from power_forecast.config import City
+from power_forecast.extract import common
+from power_forecast.extract.weather import OUTPUT_COLUMNS, _to_long
+
+
+class FakeResponse:
+    def __init__(self, status_code: int):
+        self.status_code = status_code
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"HTTP {self.status_code}")
+
+
+@pytest.fixture
+def fake_get(monkeypatch):
+    """Rejoue une suite de réponses (codes HTTP ou exceptions) et compte les appels."""
+    calls = []
+
+    def install(*responses):
+        queue = list(responses)
+
+        def _get(url, params=None, timeout=None):
+            calls.append(url)
+            item = queue.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            return FakeResponse(item)
+
+        monkeypatch.setattr(common.requests, "get", _get)
+        monkeypatch.setattr(common.time, "sleep", lambda s: None)  # pas d'attente réelle
+        return calls
+
+    return install
+
+
+# --- get_with_retry ------------------------------------------------------------------
+
+
+def test_retries_on_server_error_then_succeeds(fake_get):
+    calls = fake_get(503, 200)
+    assert common.get_with_retry("https://api.test").status_code == 200
+    assert len(calls) == 2
+
+
+def test_retries_on_network_error(fake_get):
+    calls = fake_get(requests.ConnectionError("coupure"), 200)
+    assert common.get_with_retry("https://api.test").status_code == 200
+    assert len(calls) == 2
+
+
+def test_client_error_is_not_retried(fake_get):
+    calls = fake_get(404, 200)
+    with pytest.raises(requests.HTTPError):
+        common.get_with_retry("https://api.test")
+    assert len(calls) == 1
+
+
+def test_gives_up_after_all_attempts(fake_get):
+    calls = fake_get(503, 503, 503)
+    with pytest.raises(requests.HTTPError):
+        common.get_with_retry("https://api.test", attempts=3)
+    assert len(calls) == 3
+
+
+# --- weather._to_long ----------------------------------------------------------------
+
+
+PARIS = City("Paris", 48.8566, 2.3522, 3.0)
+LYON = City("Lyon", 45.764, 4.8357, 1.0)
+
+
+def payload(temps: list[float | None]) -> dict:
+    """Une réponse Open-Meteo minimale pour un lieu (timezone=GMT)."""
+    n = len(temps)
+    return {
+        "hourly": {
+            "time": [f"2025-01-01T{h:02d}:00" for h in range(n)],
+            "temperature_2m": temps,
+            "shortwave_radiation": [0.0] * n,
+            "wind_speed_10m": [10.0] * n,
+            "cloud_cover": [50.0] * n,
+        }
+    }
+
+
+def test_several_cities_become_long_format():
+    out = _to_long([payload([5.0, 6.0]), payload([1.0, None])], [PARIS, LYON], "archive")
+
+    assert list(out.columns) == OUTPUT_COLUMNS
+    assert len(out) == 4
+    assert out["ts_utc"].dt.tz is not None and str(out["ts_utc"].dt.tz) == "UTC"
+    assert out.loc[out["city"] == "Lyon", "temperature_c"].isna().sum() == 1
+    assert (out["source"] == "archive").all()
+    assert out.loc[0, "ts_utc"] == pd.Timestamp("2025-01-01T00:00:00Z")
+
+
+def test_single_city_response_is_an_object_not_a_list():
+    out = _to_long(payload([5.0]), [PARIS], "forecast")
+    assert len(out) == 1 and out.loc[0, "city"] == "Paris"
+
+
+def test_city_count_mismatch_raises():
+    with pytest.raises(ValueError):
+        _to_long([payload([5.0])], [PARIS, LYON], "archive")
