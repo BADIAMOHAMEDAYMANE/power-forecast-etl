@@ -47,9 +47,11 @@ GET https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-nati
 1. **Pas de temps mélangés.** Les deux jeux ont une ligne par quart d'heure, mais dans le jeu définitif la consommation n'est renseignée qu'à :00 et :30 (257 135 valeurs sur 514 272). Dans le temps réel, elle l'est tous les quarts d'heure. → passage au pas horaire par **moyenne**.
 2. **Passage à l'heure d'été : 4 lignes fantômes.** Le 30/03/2025, le jeu contient des lignes étiquetées `02:00` à `02:45`, une heure qui n'existe pas à Paris. Leur `date_heure` (01:00 à 01:45 UTC) est le même que celui des vraies lignes `03:00` à `03:45`. Résultat : **4 doublons d'horodatage UTC** sur l'année 2025.
 3. **Passage à l'heure d'hiver : une heure perdue.** Le 26/10/2025 (jeu définitif) comme le 25/10/2026 (temps réel), **aucune ligne entre 00:00 et 00:45 UTC** : la première occurrence de 02:00-02:59 (encore en heure d'été) manque. Chaque jour local a toujours 96 lignes, alors qu'il devrait en avoir 92 au printemps et 100 à l'automne.
+   Ces deux anomalies reviennent **chaque année** : de 2022 à 2026, un export par mois UTC donne 2 980 lignes en mars et 2 972 en octobre, au lieu de 2 976 pour un mois de 31 jours.
 4. **Les données sont révisées.** Les données « consolidées » de 2026 deviendront « définitives » : un mois déjà téléchargé peut changer.
 5. **Unités.** MW = une puissance, pas une énergie. La moyenne de deux demi-heures donne la puissance moyenne de l'heure ; leur somme n'a pas de sens.
 6. **Les types diffèrent d'un jeu à l'autre.** Par exemple, `gaz_cogen` est du texte dans le jeu définitif et un entier dans le temps réel. Ne te fie pas à l'inférence de schéma : sélectionne explicitement les colonnes et force leurs types.
+7. **Les natures suivent l'heure de Paris, les fichiers suivent l'UTC.** Le fichier de décembre 2025 (mois UTC) contient le 31/12 de 23:00 à 23:45 UTC, soit le 1er janvier 2026 à Paris, encore « consolidé ». Ce mois n'est donc pas entièrement définitif, et le pipeline le retélécharge comme ceux de 2026.
 
 ## 2. Open-Meteo (météo horaire)
 
