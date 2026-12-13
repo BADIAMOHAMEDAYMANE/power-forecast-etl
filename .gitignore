@@ -1,0 +1,28 @@
+# Données (jamais dans Git : on les régénère avec le pipeline)
+data/
+*.parquet
+
+# Secrets et environnements
+.env
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Outils des semaines 2 et 3
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+logs/
+mlruns/
+mlflow.db
+
+# Système
+.DS_Store
+.idea/
+.vscode/

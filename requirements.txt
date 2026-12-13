@@ -1,0 +1,21 @@
+# Semaine 1 : extraction, transformation, chargement
+requests>=2.31
+pandas>=2.2
+pyarrow>=15
+sqlalchemy>=2.0
+psycopg[binary]>=3.1
+python-dotenv>=1.0
+pyyaml>=6.0
+pytest>=8.0
+ruff>=0.5
+
+# Semaine 2 : décommente au moment d'y arriver
+# dbt-postgres>=1.8
+# holidays>=0.50
+
+# Semaine 3 : décommente au moment d'y arriver
+# scikit-learn>=1.4
+# lightgbm>=4.3
+# mlflow>=2.12
+# streamlit>=1.35
+# plotly>=5.20

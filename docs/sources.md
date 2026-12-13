@@ -1,0 +1,96 @@
+# Sources de données
+
+Tout ce qui suit a été vérifié en interrogeant les API le **13 décembre 2026**. Les volumes et les dates bougent : revérifie avant de les citer dans le README final.
+
+## 1. éCO2mix national (RTE, diffusé par ODRÉ)
+
+| | |
+|---|---|
+| Producteur | RTE (gestionnaire du réseau de transport d'électricité) |
+| Diffusion | ODRÉ, plateforme Opendatasoft : `https://odre.opendatasoft.com` |
+| Licence | **Licence Ouverte v2.0 (Etalab)** : réutilisation libre, y compris commerciale, à condition de citer la source et la date de mise à jour |
+| Clé d'API | aucune |
+
+### Les deux jeux utilisés
+
+| Jeu (`dataset_id`) | Période (heure de Paris) | Lignes | Nature |
+|---|---|---|---|
+| `eco2mix-national-cons-def` | 01/01/2012 → 31/08/2026 | 514 272 | « Données définitives » jusqu'à fin 2025, « Données consolidées » pour 2026 |
+| `eco2mix-national-tr` | 01/09/2026 → 14/12/2026 | 10 080 (105 jours) | « Données temps réel », fenêtre glissante, inclut la prévision RTE du lendemain |
+
+Le 13/12/2026, les deux jeux se suivaient sans trou ni recouvrement. Ça changera : le jeu définitif avance par à-coups, le temps réel glisse chaque jour. **Le pipeline doit gérer le recouvrement** (priorité définitive > consolidée > temps réel) et alerter s'il apparaît un trou entre les deux.
+
+### Champs utilisés
+
+| Champ | Type | Sens |
+|---|---|---|
+| `date_heure` | datetime **UTC** | horodatage de référence |
+| `date`, `heure` | texte, heure **de Paris** | étiquettes locales (servent à détecter les anomalies) |
+| `consommation` | entier, **MW** | puissance moyenne consommée sur le pas de temps |
+| `prevision_j1` | entier, MW | prévision publiée par RTE la veille : notre référence à battre |
+| `nature` | texte | définitive / consolidée / temps réel |
+
+### Accès
+
+- `/records` : pratique pour explorer, mais limité (100 lignes par page, 10 000 au total avec `offset`).
+- **`/exports/parquet`** : sans limite de lignes, filtrable. C'est celui du pipeline. Exemple vérifié :
+
+```
+GET https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-national-cons-def/exports/parquet
+    ?select=date,heure,date_heure,consommation,prevision_j1,nature
+    &where=date_heure >= '2025-01-01' and date_heure < '2025-02-01'
+```
+→ 2 976 lignes (31 jours × 96 quarts d'heure), 38 Ko.
+
+### Pièges constatés dans les données
+
+1. **Pas de temps mélangés.** Les deux jeux ont une ligne par quart d'heure, mais dans le jeu définitif la consommation n'est renseignée qu'à :00 et :30 (257 135 valeurs sur 514 272). Dans le temps réel, elle l'est tous les quarts d'heure. → passage au pas horaire par **moyenne**.
+2. **Passage à l'heure d'été : 4 lignes fantômes.** Le 30/03/2025, le jeu contient des lignes étiquetées `02:00` à `02:45`, une heure qui n'existe pas à Paris. Leur `date_heure` (01:00 à 01:45 UTC) est le même que celui des vraies lignes `03:00` à `03:45`. Résultat : **4 doublons d'horodatage UTC** sur l'année 2025.
+3. **Passage à l'heure d'hiver : une heure perdue.** Le 26/10/2025 (jeu définitif) comme le 25/10/2026 (temps réel), **aucune ligne entre 00:00 et 00:45 UTC** : la première occurrence de 02:00-02:59 (encore en heure d'été) manque. Chaque jour local a toujours 96 lignes, alors qu'il devrait en avoir 92 au printemps et 100 à l'automne.
+4. **Les données sont révisées.** Les données « consolidées » de 2026 deviendront « définitives » : un mois déjà téléchargé peut changer.
+5. **Unités.** MW = une puissance, pas une énergie. La moyenne de deux demi-heures donne la puissance moyenne de l'heure ; leur somme n'a pas de sens.
+6. **Les types diffèrent d'un jeu à l'autre.** Par exemple, `gaz_cogen` est du texte dans le jeu définitif et un entier dans le temps réel. Ne te fie pas à l'inférence de schéma : sélectionne explicitement les colonnes et force leurs types.
+
+## 2. Open-Meteo (météo horaire)
+
+| | |
+|---|---|
+| Licence des données | **CC BY 4.0** (`https://open-meteo.com/en/licence`) : citer Open-Meteo avec un lien |
+| Conditions | API gratuite pour un **usage non commercial** : < 600 appels/min, 5 000/heure, 10 000/jour, 300 000/mois (`https://open-meteo.com/en/terms`) |
+| Clé d'API | aucune |
+
+### Trois API, trois usages
+
+| `source` | URL | Usage dans le projet |
+|---|---|---|
+| `archive` | `https://archive-api.open-meteo.com/v1/archive` | météo « observée » (réanalyse), pour l'analyse |
+| `historical_forecast` | `https://historical-forecast-api.open-meteo.com/v1/forecast` | prévisions archivées, disponibles au moins depuis le 01/03/2021 (testé) : **pour entraîner** le modèle |
+| `forecast` | `https://api.open-meteo.com/v1/forecast` | prévision à 2 jours (`forecast_days=2`) : **pour prédire demain** |
+
+Pourquoi ne pas entraîner sur l'archive ? En production, le modèle ne connaîtra que la **prévision** météo de demain, jamais la météo réelle. L'entraîner sur la météo réelle le rendrait trop optimiste : c'est une fuite d'information. Garde l'archive pour mesurer l'écart.
+
+Le 13/12/2026, l'archive renvoyait déjà des valeurs jusqu'à 23:00 UTC le jour même : les jours les plus récents ne sont donc pas des observations définitives.
+
+### Variables (vérifiées sur les trois API)
+
+| Variable API | Unité | Colonne silver |
+|---|---|---|
+| `temperature_2m` | °C | `temperature_c` |
+| `shortwave_radiation` | W/m² | `shortwave_radiation_wm2` |
+| `wind_speed_10m` | km/h | `wind_speed_kmh` |
+| `cloud_cover` | % | `cloud_cover_pct` |
+
+### Détails utiles
+
+- **Plusieurs lieux en un appel** : `latitude=48.8566,45.764&longitude=2.3522,4.8357` renvoie une liste, dans l'ordre des coordonnées.
+- Toujours `timezone=GMT` : les heures reviennent en UTC.
+- Les coordonnées sont recalées sur la grille du modèle : Paris (48,8566 ; 2,3522) revient en (48,89 ; 2,29). Normal.
+
+## 3. Populations (pondération de la température)
+
+À faire en semaine 1 (jour 3) : remplacer les poids de `config/cities.yaml` par la population des aires d'attraction des villes (INSEE, zonage 2020), puis citer ici le tableau INSEE utilisé (titre, lien, date de consultation).
+
+## Mentions à reprendre dans le README
+
+> Données de consommation : RTE, éCO2mix, via ODRÉ, Licence Ouverte v2.0 (Etalab), mise à jour du `<date>`.
+> Données météo : [Open-Meteo.com](https://open-meteo.com/), CC BY 4.0.

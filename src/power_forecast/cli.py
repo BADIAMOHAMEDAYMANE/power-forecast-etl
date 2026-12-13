@@ -1,0 +1,41 @@
+"""Point d'entrée en ligne de commande.
+
+Exemples :
+    python -m power_forecast.cli run --start 2022-01-01
+    python -m power_forecast.cli extract --start 2025-01-01 --end 2025-01-31
+    python -m power_forecast.cli transform-load --start 2025-01-01 --end 2025-01-31
+"""
+
+from __future__ import annotations
+
+import argparse
+from datetime import date
+
+from power_forecast import pipeline
+
+WEATHER_SOURCES = ["archive", "historical_forecast", "forecast"]
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="power_forecast")
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("extract", "transform-load", "run"):
+        p = sub.add_parser(name)
+        p.add_argument("--start", type=date.fromisoformat, required=True)
+        p.add_argument("--end", type=date.fromisoformat, default=date.today())
+        p.add_argument("--weather-source", choices=WEATHER_SOURCES, default="historical_forecast")
+
+    args = parser.parse_args(argv)
+    if args.start > args.end:
+        parser.error("--start doit être antérieur ou égal à --end")
+
+    step = {
+        "extract": pipeline.extract,
+        "transform-load": pipeline.transform_load,
+        "run": pipeline.run,
+    }[args.command]
+    step(args.start, args.end, args.weather_source)
+
+
+if __name__ == "__main__":
+    main()

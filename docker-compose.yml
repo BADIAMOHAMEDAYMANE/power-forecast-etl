@@ -1,0 +1,19 @@
+# Semaine 1 : PostgreSQL seul. Airflow sera ajouté en semaine 2 (voir docs/ROADMAP.md).
+services:
+  postgres:
+    image: postgres:17
+    container_name: power-postgres
+    env_file: .env
+    ports:
+      - "5433:5432"   # 5433 côté machine : ton PostgreSQL Homebrew occupe déjà le 5432
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d:ro   # exécuté une seule fois, à la création du volume
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
