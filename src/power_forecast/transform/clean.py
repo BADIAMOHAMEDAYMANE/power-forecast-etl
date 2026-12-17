@@ -35,7 +35,9 @@ def drop_dst_phantoms(df: pd.DataFrame) -> pd.DataFrame:
     Entrée : colonnes `date` ('AAAA-MM-JJ'), `heure` ('HH:MM'), `date_heure` (UTC, tz-aware).
     Sortie : mêmes colonnes, lignes fantômes retirées.
     """
-    raise NotImplementedError
+    local = df["date_heure"].dt.tz_convert(PARIS).dt.strftime("%Y-%m-%d %H:%M")
+    label = df["date"] + " " + df["heure"]
+    return df[local == label]
 
 
 def merge_by_priority(df: pd.DataFrame) -> pd.DataFrame:
