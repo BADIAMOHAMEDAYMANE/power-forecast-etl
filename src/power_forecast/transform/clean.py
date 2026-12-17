@@ -47,7 +47,12 @@ def merge_by_priority(df: pd.DataFrame) -> pd.DataFrame:
     (voir NATURE_PRIORITY). Ajoute une colonne `priority` (int).
     Lève ValueError si une nature est inconnue : mieux vaut planter que mal classer.
     """
-    raise NotImplementedError
+    unknown = set(df["nature"]) - set(NATURE_PRIORITY)
+    if unknown:
+        raise ValueError(f"Nature(s) inconnue(s) dans éCO2mix : {unknown}")
+    out = df.assign(priority=df["nature"].map(NATURE_PRIORITY))
+    out = out.sort_values("priority", ascending=False)
+    return out.drop_duplicates(subset="date_heure", keep="first")
 
 
 def to_hourly(df: pd.DataFrame, value_cols: list[str], ts_col: str = "date_heure") -> pd.DataFrame:
