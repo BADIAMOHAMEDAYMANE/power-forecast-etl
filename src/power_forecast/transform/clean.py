@@ -64,7 +64,10 @@ def to_hourly(df: pd.DataFrame, value_cols: list[str], ts_col: str = "date_heure
       aucune mesure apparaît quand même, avec des NaN et n_points = 0 ;
     - colonne de temps en sortie : `ts_utc`.
     """
-    raise NotImplementedError
+    hourly = df.set_index(ts_col)[value_cols].resample("h")
+    out = hourly.mean()
+    out["n_points"] = hourly[value_cols[0]].count()
+    return out.rename_axis("ts_utc").reset_index()
 
 
 def fill_short_gaps(
