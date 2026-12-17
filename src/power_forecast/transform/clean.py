@@ -80,7 +80,16 @@ def fill_short_gaps(
       de pandas remplit les n premières valeurs d'un long trou ; ce n'est pas ce qu'on veut ;
     - les NaN en début ou en fin de série ne sont jamais remplis (pas d'extrapolation).
     """
-    raise NotImplementedError
+    s = df[col]
+    is_na = s.isna()
+    run_id = (~is_na).cumsum()
+    run_len = is_na.groupby(run_id).transform("sum")
+    interpolated = s.interpolate(limit_area="inside")
+    fillable = is_na & (run_len <= max_gap) & interpolated.notna()
+    out = df.copy()
+    out[col] = s.where(~fillable, interpolated)
+    out["is_imputed"] = fillable
+    return out
 
 
 def clean_consumption(raw: pd.DataFrame, max_gap_hours: int = 3) -> pd.DataFrame:
