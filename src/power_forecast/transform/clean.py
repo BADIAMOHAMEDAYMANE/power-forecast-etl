@@ -102,4 +102,24 @@ def clean_consumption(raw: pd.DataFrame, max_gap_hours: int = 3) -> pd.DataFrame
     ts_utc, consumption_mw, rte_forecast_d1_mw, n_points, nature_priority (la plus FAIBLE
     priorité parmi les mesures de l'heure, par prudence), is_imputed.
     """
-    raise NotImplementedError
+    df = drop_dst_phantoms(raw)
+    df = merge_by_priority(df)
+    hourly = to_hourly(df, ["consommation", "prevision_j1"])
+    hourly = fill_short_gaps(hourly, "consommation", max_gap=max_gap_hours)
+
+    prio = df.set_index("date_heure")["priority"].resample("h").min()
+    hourly["nature_priority"] = hourly["ts_utc"].map(prio).astype("Int16")
+
+    out = hourly.rename(
+        columns={"consommation": "consumption_mw", "prevision_j1": "rte_forecast_d1_mw"}
+    )
+    return out[
+        [
+            "ts_utc",
+            "consumption_mw",
+            "rte_forecast_d1_mw",
+            "n_points",
+            "nature_priority",
+            "is_imputed",
+        ]
+    ]
