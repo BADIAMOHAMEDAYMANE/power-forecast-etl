@@ -25,7 +25,7 @@ x-airflow-common: &airflow-common
     AIRFLOW__API__WORKERS: "1"                        # usage local : un seul processus web
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
     # Le projet vu depuis les conteneurs : PostgreSQL s'appelle `postgres`, port 5432
-    # (le 5433 n'existe que sur ta machine). Ces valeurs remplacent celles de .env.
+    # (le 5433 n'existe que sur la machine hôte). Ces valeurs remplacent celles de .env.
     POSTGRES_USER: ${POSTGRES_USER}
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     POSTGRES_DB: ${POSTGRES_DB}
@@ -49,8 +49,8 @@ services:
     container_name: power-postgres
     env_file: .env
     ports:
-      # 127.0.0.1 : la base n'est joignable que depuis ta machine, pas depuis le Wi-Fi.
-      # 5433 côté machine : ton PostgreSQL Homebrew occupe déjà le 5432.
+      # 127.0.0.1 : la base n'est joignable que depuis la machine hôte, pas depuis le réseau.
+      # 5433 côté hôte : le 5432 est souvent déjà pris par un PostgreSQL local (D7).
       - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -61,8 +61,8 @@ services:
       timeout: 3s
       retries: 10
 
-  # Une seule fois avant les autres : crée la base `airflow` si elle manque (ton volume
-  # existe déjà, donc sql/ ne sera pas rejoué), migre son schéma, crée le compte admin.
+  # Une seule fois avant les autres : crée la base `airflow` si elle manque (sur un volume
+  # existant, sql/ n'est pas rejoué), migre son schéma, crée le compte admin.
   airflow-init:
     <<: *airflow-common
     entrypoint: /bin/bash
@@ -97,7 +97,7 @@ services:
     <<: *airflow-common
     command: api-server
     ports:
-      - "127.0.0.1:8081:8080"   # 8081 côté machine : le 8080 est déjà pris (phpMyAdmin)
+      - "127.0.0.1:8081:8080"   # 8081 côté hôte : le 8080 est souvent déjà pris (D14)
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
       interval: 30s

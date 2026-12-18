@@ -24,16 +24,16 @@ def upsert(
 ) -> int:
     """Insère ou met à jour `df` dans `table` (ex. 'silver.consumption_hourly').
 
-    TODO (semaine 1, jour 5), spécifié par tests/test_load.py :
-    1. dans une transaction `with engine.begin() as conn:`, créer une table temporaire
-       `CREATE TEMP TABLE tmp (LIKE <table> INCLUDING DEFAULTS) ON COMMIT DROP`, puis y écrire
-       `df` avec `df.to_sql("tmp", conn, if_exists="append", index=False, method="multi")` ;
+    Comportement, spécifié par tests/test_load.py :
+    1. dans une seule transaction, `df` est écrit dans une table temporaire
+       (`CREATE TEMP TABLE tmp (LIKE <table> INCLUDING DEFAULTS) ON COMMIT DROP`), par
+       paquets de 1 000 lignes (D9) ;
     2. INSERT INTO table (...) SELECT ... FROM tmp
        ON CONFLICT (key_cols) DO UPDATE SET col = EXCLUDED.col, ..., loaded_at = now() ;
-    3. si `priority_col` est donné, ajouter :
-       WHERE t.priority_col IS NULL OR EXCLUDED.priority_col >= t.priority_col
-       pour qu'une donnée temps réel n'écrase jamais une donnée définitive ;
-    4. renvoyer le nombre de lignes insérées ou modifiées.
+    3. si `priority_col` est donné, la mise à jour n'a lieu que si
+       t.priority_col IS NULL OR EXCLUDED.priority_col >= t.priority_col :
+       une donnée temps réel n'écrase jamais une donnée définitive (D5) ;
+    4. renvoie le nombre de lignes insérées ou modifiées.
 
     Ne JAMAIS construire le SQL avec des valeurs venant des données (f-string sur des
     valeurs) : seuls les noms de colonnes, qui viennent du code, vont dans le texte SQL.

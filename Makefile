@@ -1,4 +1,4 @@
-# Raccourcis. Les commandes Python supposent que ton environnement est activé.
+# Raccourcis. Les commandes Python supposent que l'environnement du projet est activé.
 .PHONY: db-up db-down db-shell test test-all lint backfill dbt-debug dbt-build \
 	airflow-up airflow-down dag-check dag-trigger
 

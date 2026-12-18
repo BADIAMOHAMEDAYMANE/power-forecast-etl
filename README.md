@@ -2,9 +2,9 @@
 
 > Un pipeline de données quotidien qui croise la consommation électrique nationale (RTE) et la météo de 8 grandes villes, nettoie les pièges du changement d'heure, alimente un entrepôt PostgreSQL modélisé avec dbt, puis prévoit la consommation heure par heure du lendemain.
 
-🚧 **Projet en cours** : les sections marquées `<à mesurer>` seront remplies avec des résultats réels.
+🚧 **Projet en cours.** Le pipeline, l'entrepôt de données et l'orchestration quotidienne sont terminés et tournent. Le modèle de prévision et le tableau de bord sont en cours : les sections marquées `<à mesurer>` seront remplies avec des résultats réels.
 
-<!-- GIF du tableau de bord ici (semaine 3) -->
+<!-- GIF du tableau de bord ici (modèle et tableau de bord en cours) -->
 
 ## Le problème
 
@@ -18,15 +18,18 @@ Ce projet construit toute la chaîne : collecte automatique, nettoyage, entrepô
 flowchart LR
     A[API éCO2mix<br/>RTE / ODRÉ] --> B
     M[API Open-Meteo<br/>8 villes] --> B
-    B[(Bronze<br/>Parquet brut)] --> C[Nettoyage Python<br/>heure d'été, trous,<br/>priorité des sources]
+    B[(Bronze<br/>Parquet brut,<br/>jamais modifié)] --> C[Nettoyage Python<br/>heure d'été, trous,<br/>priorité des sources]
     C --> D[(Silver<br/>PostgreSQL)]
-    D --> E[dbt<br/>schéma en étoile + tests]
-    E --> F[(Gold<br/>faits, dimensions,<br/>features ML)]
-    F --> G[LightGBM<br/>+ MLflow]
-    F --> H[Tableau de bord<br/>Streamlit]
-    G --> H
-    O{{Airflow<br/>exécution quotidienne}} -.-> B & C & E
+    D --> E[dbt<br/>schéma en étoile<br/>+ 25 tests]
+    E --> F[(Gold<br/>faits, dimensions)]
+    F -.-> G[LightGBM + MLflow<br/>en cours]
+    F -.-> H[Tableau de bord Streamlit<br/>en cours]
+    O{{Airflow 3<br/>chaque jour à 06:00 UTC}} -.-> B & C & E
 ```
+
+**Architecture médaillon** : le bronze garde la réponse brute des API, le silver contient les données nettoyées (une ligne par heure, en UTC), le gold les tables prêtes pour l'analyse et le modèle. Si le nettoyage a un bug, on rejoue depuis le bronze sans réinterroger les API.
+
+Chaque choix technique est justifié dans le [journal des décisions](docs/decisions.md).
 
 ## Données
 
@@ -35,7 +38,7 @@ flowchart LR
 | [éCO2mix national](https://odre.opendatasoft.com/explore/dataset/eco2mix-national-cons-def/) (RTE via ODRÉ) | consommation nationale au quart d'heure depuis 2012, prévision J-1 de RTE | Licence Ouverte v2.0 (Etalab) |
 | [Open-Meteo](https://open-meteo.com/) | température, rayonnement, vent, nébulosité, à l'heure | CC BY 4.0 |
 
-Détails, volumes et accès : [docs/sources.md](docs/sources.md).
+La température « nationale » est la moyenne des 8 villes pondérée par la population de leur aire d'attraction (INSEE), calculée en SQL. Détails, volumes et accès : [docs/sources.md](docs/sources.md).
 
 ## Qualité des données : ce que le pipeline corrige
 
@@ -46,10 +49,16 @@ En explorant les données brutes, j'ai trouvé deux anomalies liées au changeme
 
 Autres traitements :
 - passage du pas de 15 ou 30 min au pas horaire, par moyenne (des MW, pas des MWh) ;
-- fusion des données temps réel et définitives (la plus fiable gagne) ;
-- chargement idempotent (relancer le pipeline ne crée aucun doublon).
+- fusion des données temps réel et définitives : la plus fiable gagne, et une relance ne laisse jamais une donnée moins fiable en écraser une plus fiable ;
+- chargement idempotent : relancer le pipeline ne crée aucun doublon.
 
-Chaque règle est couverte par un test (`tests/`), et dbt vérifie la complétude et la plausibilité de l'entrepôt.
+### Ce qui est vérifié automatiquement
+
+| Où | Quoi |
+|---|---|
+| `pytest` (20 tests unitaires + 3 d'intégration PostgreSQL) | chaque règle de nettoyage, les réessais HTTP, l'upsert et sa règle de priorité |
+| `dbt build` (25 tests) | clés uniques et non nulles ; **aucune heure manquante** ; consommation entre 25 000 et 100 000 MW (réel : 29 916 à 90 252 MW) ; **moins de 0,1 % d'heures imputées** ; température nationale présente sur toutes les heures couvertes par la météo ; 11 jours fériés par an |
+| fraîcheur des sources (dbt) | alerte si silver n'a pas été rechargé depuis 26 h, erreur après 50 h |
 
 ### En chiffres (backfill du 18/12/2026)
 
@@ -57,11 +66,26 @@ Chaque règle est couverte par un test (`tests/`), et dbt vérifie la complétud
 |---|---|
 | Période couverte | 01/01/2022 → 18/12/2026 |
 | Lignes brutes éCO2mix lues | 174 044 |
-| Heures chargées (`silver.consumption_hourly`) | 43 511, **aucune heure manquante** (vérifié en SQL) |
+| Heures chargées (`silver.consumption_hourly`) | 43 511, **aucune heure manquante** |
 | Heures imputées | 5 : une par passage à l'heure d'hiver, de 2022 à 2026 |
 | Lignes météo (8 villes) | 348 096 |
 | Durée d'un `transform-load` complet | environ 37 s |
 | Relance du pipeline | idempotente : aucun doublon, aucun changement |
+| Corrélation consommation / température nationale | −0,59 : plus il fait froid, plus on consomme |
+
+## Orchestration quotidienne (Airflow)
+
+![Graphe du DAG dans Airflow](docs/img/airflow_graph.png)
+
+Le DAG `power_forecast_daily` tourne chaque jour à 06:00 UTC, bien avant la prévision de J+1 faite à 12:00 :
+
+1. `extract_eco2mix` et `extract_weather` en parallèle → bronze ;
+2. `transform_load` → silver ;
+3. `dbt_build` → gold, avec ses tests : si un test échoue, l'exécution est rouge.
+
+Chaque exécution retraite les **120 derniers jours**, parce que RTE publie ses données consolidées avec jusqu'à 3 mois de retard. Chaque tâche a 3 réessais espacés de 10 min (les API publiques ont des lenteurs passagères), et une seule exécution tourne à la fois.
+
+Airflow ne contient aucune logique : chaque tâche appelle une fonction du package `power_forecast`, testé sans Airflow. Airflow 3.4.1 tourne en LocalExecutor, et sa base de métadonnées est une base séparée sur le même serveur PostgreSQL.
 
 ## Résultats
 
@@ -75,40 +99,57 @@ Période de test : `<à mesurer>` (jamais vue pendant l'entraînement ni le rég
 
 ## Analyse d'erreurs
 
-`<à rédiger en semaine 3 : les pires jours et leurs causes>`
+*En cours : les pires jours de la période de test et leurs causes (jours fériés, ponts, vagues de froid, erreurs de prévision météo).*
 
 ## Lancer le projet
+
+Prérequis : Docker Desktop, conda (ou un autre environnement Python 3.12) et `make`.
+
 ```bash
 conda create -n power python=3.12 -y && conda activate power
 pip install -r requirements.txt
 pip install -e .            # installe le package du projet
-cp .env.example .env        # puis change le mot de passe
+cp .env.example .env        # puis remplace les valeurs change_me_local_only
 make db-up                  # PostgreSQL dans Docker, port 5433
 make test                   # tests unitaires
 make backfill               # historique depuis 2022 (premier lancement : plusieurs minutes)
-make dbt-build              # couche gold (modèles + tests de qualité)
+make dbt-build              # couche gold : modèles + tests de qualité
 ```
 
-### Orchestration quotidienne (Airflow 3.4.1)
+Orchestration quotidienne :
 ```bash
 make airflow-up             # construit l'image et démarre Airflow (premier lancement : quelques minutes)
 make dag-check              # le DAG est chargé, sans erreur d'import
-make dag-trigger            # lance une exécution (à suivre dans l'interface)
+make dag-trigger            # lance une exécution
 ```
 Interface : http://localhost:8081, avec le compte `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` de `.env`.
-Le DAG `power_forecast_daily` tourne chaque jour à 06:00 UTC : extraction éCO2mix et météo en
-parallèle, chargement silver, puis `dbt build`. Chaque exécution retraite les 120 derniers jours,
-pour récupérer les données consolidées que RTE publie avec retard.
+
+## Organisation du dépôt
+
+```
+src/power_forecast/   package Python : extract/ (API), transform/ (nettoyage), load/ (upsert), pipeline.py, cli.py
+tests/                tests pytest (unitaires, et intégration PostgreSQL marquée « db »)
+dbt/                  modèles SQL staging et marts, seeds (villes, jours fériés), tests de qualité
+dags/                 DAG Airflow (orchestration seulement)
+sql/                  schéma silver, créé au premier démarrage de PostgreSQL
+config/cities.yaml    villes météo et poids de population
+docs/                 décisions techniques, sources de données
+```
 
 ## Limites et pistes
 
-`<à rédiger : ce qui n'a pas marché, ce que le modèle ne sait pas faire, ce que j'améliorerais>`
+- La température nationale repose sur 8 grandes aires urbaines (environ 24 millions d'habitants) : la Bretagne, le Massif central et le pourtour méditerranéen hors Marseille sont peu représentés.
+- Les données consolidées de RTE arrivent jusqu'à 3 mois après coup : les derniers mois reposent sur le temps réel, moins fiable, jusqu'à leur remplacement automatique.
+- Airflow tourne sur une seule machine (LocalExecutor) : suffisant pour 4 tâches par jour, pas pour des centaines.
+- *Le reste viendra avec le modèle : ce qu'il ne sait pas faire, et ce que j'améliorerais.*
 
 ## Stack
 
-Python · pandas · PostgreSQL · dbt · Apache Airflow · LightGBM · MLflow · Streamlit · Docker Compose · pytest · GitHub Actions
+**En place :** Python 3.12 · pandas · PostgreSQL 17 · dbt 1.12 · Apache Airflow 3.4 · Docker Compose · pytest · ruff
+
+**En cours :** LightGBM · MLflow · Streamlit · GitHub Actions
 
 ## Mentions
 
-Données de consommation : RTE, éCO2mix, via ODRÉ, Licence Ouverte v2.0 (Etalab), mise à jour du `<date>`.
+Données de consommation : RTE, éCO2mix, via ODRÉ, Licence Ouverte v2.0 (Etalab), téléchargées le 18/12/2026.
 Données météo : [Open-Meteo.com](https://open-meteo.com/), CC BY 4.0.
