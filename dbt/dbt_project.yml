@@ -32,5 +32,14 @@ clean-targets:         # directories to be removed by `dbt clean`
 models:
   power_dbt:
     +materialized: view
+    marts:
+      +materialized: table
+
+seeds:
+  power_dbt:
+    holidays_fr:
+      +column_types:
+        holiday_date: date
+        holiday_name: text
 flags:
   send_anonymous_usage_stats: false
