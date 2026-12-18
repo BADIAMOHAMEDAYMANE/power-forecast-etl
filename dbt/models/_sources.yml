@@ -1,0 +1,16 @@
+version: 2
+
+sources:
+  - name: silver
+    description: Données nettoyées par le pipeline Python (une ligne par heure UTC).
+    schema: silver
+    config:
+      loaded_at_field: loaded_at
+      freshness:
+        warn_after: {count: 26, period: hour}
+        error_after: {count: 50, period: hour}
+    tables:
+      - name: consumption_hourly
+        description: Consommation nationale éCO2mix et prévision J-1 de RTE.
+      - name: weather_hourly
+        description: Météo horaire Open-Meteo, une ligne par heure, ville et source.
