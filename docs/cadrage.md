@@ -48,12 +48,17 @@
 |---|---|
 | Le choix automatique (`best_match`) change de modèle au fil du temps (vérifié : valeurs identiques à GFS en 2022, différentes en 2026) | on impose un seul modèle, sinon la météo change de nature entre l'entraînement (2022-2024) et le test (2026) |
 | La plupart des modèles ne sont archivés que depuis 2024 ; GFS l'est depuis 2021 | GFS est le seul choix qui couvre toute la période |
-| Couverture GFS mesurée (Paris, 2022 → 17/12/2026) : complète, **sauf du 30/12/2023 au 18/01/2024 environ** (20 jours) | ces jours sont retirés de l'entraînement ; validation et test sont complets |
+| Couverture GFS mesurée (8 villes, 2022 → 18/12/2026) : température complète, **sauf du 30/12/2023 00:00 au 19/01/2024 11:00 UTC** (492 heures, toutes les villes). Le rayonnement, le vent et les nuages prévus la veille n'existent qu'**à partir du 19/01/2024 12:00 UTC** (vérifié directement auprès de l'API) | les jours touchés sont retirés de l'entraînement ; validation et test sont complets. **Seule la température sert de variable météo** : prendre les autres variables ailleurs réintroduirait la fuite, et n'entraîner que depuis 2024 laisserait 11 mois |
 | En production, la prévision viendra de l'API `forecast`, avec le même modèle GFS | mêmes données à l'entraînement et en production |
 
 **Approximation assumée.** `previous_day1` a toujours 24 h d'échéance, alors que la vraie va de 12 à 36 h : un peu pessimiste pour la nuit de J+1, un peu optimiste pour le soir. Contrôle prévu : réentraîner avec `previous_day2` (48 h) et comparer. Si le score varie peu, l'approximation ne pèse pas.
 
 `historical_forecast` et `archive` restent dans silver : ils servent à l'analyse (par exemple mesurer l'erreur de la prévision météo les pires jours).
+
+**Mis en place le 18/12/2026** : `fct_consumption_hourly.temperature_c` est désormais la prévision de la veille, avec `temperature_d2_c` (avant-veille) et `temperature_hf_c` (historical_forecast) à côté. Premiers constats :
+- corrélation avec la consommation : **−0,573** avec la température prévue la veille, contre −0,589 avec `historical_forecast` : la vraie prévision explique un peu moins ;
+- à l'heure record du 6 janvier 2026 à 10 h (90 252 MW), la veille, GFS prévoyait **−0,44 °C** en moyenne nationale ; `historical_forecast` donne −2,02 °C ;
+- l'écart moyen entre les deux séries nationales est de 1,0 °C. C'est plus que les 0,6 °C mesurés à Paris, car il mélange l'effet de l'échéance et la différence entre GFS et les modèles du choix automatique.
 
 ## 4. Découpage dans le temps
 
@@ -97,13 +102,14 @@ Pourquoi un seul modèle plutôt que 24 : environ 25 500 heures d'entraînement 
 
 ## Annexe : reproduire les mesures
 
-Sensibilité à la température (PostgreSQL, couche gold) :
+Sensibilité à la température (PostgreSQL, couche gold). Mesurée avec la température
+`historical_forecast`, la plus proche de l'observé, conservée dans `temperature_hf_c` :
 ```sql
 with daily as (
-    select date_local, avg(consumption_mw) as mw, avg(temperature_c) as t,
+    select date_local, avg(consumption_mw) as mw, avg(temperature_hf_c) as t,
            bool_or(is_weekend or is_holiday) as off
     from gold.fct_consumption_hourly
-    where consumption_mw is not null and temperature_c is not null
+    where consumption_mw is not null and temperature_hf_c is not null
     group by date_local
     having count(*) >= 23
 )

@@ -1,17 +1,39 @@
 -- Table de faits : une ligne par heure UTC, avec consommation, prévision RTE,
--- température nationale pondérée et calendrier (jour local de Paris).
+-- météo nationale pondérée et calendrier (jour local de Paris).
+--
+-- Météo (D15) : la prévision émise 24 h avant l'heure (previous_day1), comme celle dont
+-- le modèle disposera en production. Deux températures en plus, pour l'analyse :
+--   temperature_d2_c : prévue 48 h avant (contrôle de robustesse du cadrage) ;
+--   temperature_hf_c : historical_forecast, presque de l'observé (mesure de l'optimisme).
 
-with weather_national as (
-    -- Température « nationale » : moyenne des 8 villes pondérée par leur population.
-    -- Si une ville manque à une heure, elle sort de la somme ET du dénominateur.
+with weather as (
     select
         w.ts_utc,
-        sum(w.temperature_c * c.weight) / sum(c.weight) as temperature_c,
-        count(*) as n_cities
+        w.source,
+        w.temperature_c,
+        w.shortwave_radiation_wm2,
+        w.wind_speed_kmh,
+        w.cloud_cover_pct,
+        c.weight
     from {{ ref('stg_weather') }} as w
     inner join {{ ref('dim_city') }} as c on c.city = w.city
-    where w.temperature_c is not null
-    group by w.ts_utc
+    where w.source in ('previous_day1', 'previous_day2', 'historical_forecast')
+),
+
+weather_national as (
+    select
+        ts_utc,
+        {{ national_avg('temperature_c', 'previous_day1') }} as temperature_c,
+        {{ national_avg('shortwave_radiation_wm2', 'previous_day1') }} as shortwave_radiation_wm2,
+        {{ national_avg('wind_speed_kmh', 'previous_day1') }} as wind_speed_kmh,
+        {{ national_avg('cloud_cover_pct', 'previous_day1') }} as cloud_cover_pct,
+        count(*) filter (
+            where source = 'previous_day1' and temperature_c is not null
+        ) as n_cities,
+        {{ national_avg('temperature_c', 'previous_day2') }} as temperature_d2_c,
+        {{ national_avg('temperature_c', 'historical_forecast') }} as temperature_hf_c
+    from weather
+    group by ts_utc
 )
 
 select
@@ -23,7 +45,12 @@ select
     cons.is_imputed,
     cons.nature_priority,
     weather.temperature_c,
-    weather.n_cities,
+    weather.shortwave_radiation_wm2,
+    weather.wind_speed_kmh,
+    weather.cloud_cover_pct,
+    coalesce(weather.n_cities, 0) as n_cities,
+    weather.temperature_d2_c,
+    weather.temperature_hf_c,
     cal.day_of_week,
     cal.month,
     cal.is_weekend,

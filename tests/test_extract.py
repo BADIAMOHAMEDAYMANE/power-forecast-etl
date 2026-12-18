@@ -111,3 +111,20 @@ def test_single_city_response_is_an_object_not_a_list():
 def test_city_count_mismatch_raises():
     with pytest.raises(ValueError):
         _to_long([payload([5.0])], [PARIS, LYON], "archive")
+
+
+def test_previous_runs_gives_one_row_per_lead():
+    """previous_runs : pour chaque heure, une ligne « prévu la veille », une « l'avant-veille »."""
+    hourly = {"time": ["2025-01-01T00:00", "2025-01-01T01:00"]}
+    for v in ("temperature_2m", "shortwave_radiation", "wind_speed_10m", "cloud_cover"):
+        hourly[f"{v}_previous_day1"] = [1.0, 2.0]
+        hourly[f"{v}_previous_day2"] = [10.0, None]  # trou de l'archive GFS
+
+    out = _to_long({"hourly": hourly}, [PARIS], "previous_runs")
+
+    assert list(out.columns) == OUTPUT_COLUMNS
+    assert sorted(out["source"].unique()) == ["previous_day1", "previous_day2"]
+    day1 = out[out["source"] == "previous_day1"]
+    day2 = out[out["source"] == "previous_day2"]
+    assert day1["temperature_c"].tolist() == [1.0, 2.0]
+    assert day2["temperature_c"].iloc[0] == 10.0 and pd.isna(day2["temperature_c"].iloc[1])

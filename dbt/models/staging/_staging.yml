@@ -12,10 +12,16 @@ models:
         data_tests: [not_null]
 
   - name: stg_weather
-    description: Une ligne par heure UTC et par ville (prévisions archivées).
+    description: Une ligne par heure UTC, ville et source météo.
     columns:
       - name: ts_utc
         data_tests: [not_null]
+      - name: source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [previous_day1, previous_day2, historical_forecast, archive, forecast]
       - name: city
         data_tests:
           - not_null

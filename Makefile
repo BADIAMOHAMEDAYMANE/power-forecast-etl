@@ -1,5 +1,5 @@
 # Raccourcis. Les commandes Python supposent que l'environnement du projet est activé.
-.PHONY: db-up db-down db-shell test test-all lint backfill dbt-debug dbt-build \
+.PHONY: db-up db-down db-shell db-migrate test test-all lint backfill dbt-debug dbt-build \
 	airflow-up airflow-down dag-check dag-trigger
 
 db-up:        ## Démarre PostgreSQL (Docker)
@@ -10,6 +10,11 @@ db-down:      ## Arrête tout : PostgreSQL et Airflow (les données restent dans
 
 db-shell:     ## Ouvre psql dans le conteneur
 	docker compose exec postgres sh -c 'psql -U $$POSTGRES_USER -d $$POSTGRES_DB'
+
+db-migrate:   ## Applique le schéma et les migrations sql/ à une base existante (idempotent)
+	for f in sql/001_schema.sql sql/002_weather_sources.sql; do \
+		docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -q -U $$POSTGRES_USER -d $$POSTGRES_DB' < $$f || exit 1; \
+	done
 
 test:         ## Tests unitaires (sans réseau ni base)
 	pytest -m "not db"

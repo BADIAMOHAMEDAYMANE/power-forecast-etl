@@ -20,7 +20,9 @@ def engine():
     eng = create_engine(url, future=True)
     try:
         with eng.begin() as conn:
-            conn.execute(text((ROOT / "sql" / "001_schema.sql").read_text()))
+            # Schéma et migrations, dans l'ordre (000 crée la base de test elle-même : sauté).
+            for script in sorted((ROOT / "sql").glob("0*.sql"))[1:]:
+                conn.execute(text(script.read_text()))
     except Exception as exc:  # base éteinte, mauvais mot de passe...
         pytest.skip(f"PostgreSQL de test injoignable : {exc}")
     yield eng

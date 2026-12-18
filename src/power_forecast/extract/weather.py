@@ -1,9 +1,11 @@
 """Extraction de la météo horaire depuis Open-Meteo (gratuit, sans clé, CC BY 4.0).
 
-Trois API, qui ne servent pas au même moment (voir docs/sources.md) :
+Quatre API, qui ne servent pas au même moment (voir docs/sources.md) :
 - archive             : météo observée (réanalyse), pour l'analyse ;
-- historical_forecast : prévisions archivées, pour ENTRAÎNER le modèle dans les mêmes
-                        conditions qu'en production ;
+- historical_forecast : premières heures de chaque prévision, assemblées (presque de
+                        l'observé), pour l'analyse ;
+- previous_runs       : valeur prévue 24 h et 48 h avant l'heure cible, modèle GFS, pour
+                        ENTRAÎNER le modèle dans les mêmes conditions qu'en production (D15) ;
 - forecast            : prévision des prochains jours, pour PRÉDIRE demain.
 
 Limites de l'offre gratuite : 600 appels/min, 5 000/heure, 10 000/jour, usage non commercial.
@@ -24,7 +26,13 @@ URLS = {
     "archive": "https://archive-api.open-meteo.com/v1/archive",
     "historical_forecast": "https://historical-forecast-api.open-meteo.com/v1/forecast",
     "forecast": "https://api.open-meteo.com/v1/forecast",
+    "previous_runs": "https://previous-runs-api.open-meteo.com/v1/forecast",
 }
+# previous_runs : un seul modèle sur toute la période. Le choix automatique d'Open-Meteo
+# change de modèle au fil du temps, et GFS est le seul archivé depuis 2021 (D15).
+PREVIOUS_RUNS_MODEL = "gfs_global"
+# previous_runs : suffixe des variables dans l'API -> valeur de `source` dans silver.
+LEADS = {"previous_day1": "_previous_day1", "previous_day2": "_previous_day2"}
 HOURLY_VARS = ["temperature_2m", "shortwave_radiation", "wind_speed_10m", "cloud_cover"]
 # Noms des colonnes dans silver.weather_hourly
 RENAME = {
@@ -43,18 +51,25 @@ def _to_long(payload: dict | list[dict], cities: list[City], source: str) -> pd.
 
     Avec plusieurs lieux, l'API renvoie une liste dans l'ordre des coordonnées envoyées ;
     avec un seul lieu, elle renvoie un objet seul.
+    Pour `previous_runs`, chaque heure donne DEUX lignes : `previous_day1` (prévu 24 h
+    avant) et `previous_day2` (prévu 48 h avant), lues dans les variables suffixées.
     """
     results = payload if isinstance(payload, list) else [payload]
     if len(results) != len(cities):
         raise ValueError(f"{len(results)} résultats reçus pour {len(cities)} villes")
+    variants = LEADS if source == "previous_runs" else {source: ""}
     frames = []
     for city, result in zip(cities, results, strict=True):
         hourly = result["hourly"]
-        df = pd.DataFrame({RENAME[v]: hourly[v] for v in HOURLY_VARS}, dtype="float64")
-        df.insert(0, "ts_utc", pd.to_datetime(hourly["time"], utc=True))  # timezone=GMT
-        df.insert(1, "city", city.name)
-        df.insert(2, "source", source)
-        frames.append(df)
+        ts = pd.to_datetime(hourly["time"], utc=True)  # timezone=GMT
+        for out_source, suffix in variants.items():
+            df = pd.DataFrame(
+                {RENAME[v]: hourly[f"{v}{suffix}"] for v in HOURLY_VARS}, dtype="float64"
+            )
+            df.insert(0, "ts_utc", ts)
+            df.insert(1, "city", city.name)
+            df.insert(2, "source", out_source)
+            frames.append(df)
     return pd.concat(frames, ignore_index=True)[OUTPUT_COLUMNS]
 
 
@@ -63,7 +78,8 @@ def fetch(cities: list[City], start: date, end: date, source: str) -> pd.DataFra
 
     Toujours en UTC (timezone=GMT). Pour `forecast`, `start` et `end` sont ignorés :
     on demande les 2 prochains jours (forecast_days=2).
-    Sortie au format long : ts_utc, city, source + les colonnes de RENAME.
+    Sortie au format long : ts_utc, city, source + les colonnes de RENAME
+    (pour `previous_runs`, source vaut `previous_day1` ou `previous_day2`).
     """
     if source not in URLS:
         raise ValueError(f"Source inconnue : {source} (attendu : {sorted(URLS)})")
@@ -73,6 +89,9 @@ def fetch(cities: list[City], start: date, end: date, source: str) -> pd.DataFra
         "hourly": ",".join(HOURLY_VARS),
         "timezone": "GMT",
     }
+    if source == "previous_runs":
+        params["models"] = PREVIOUS_RUNS_MODEL
+        params["hourly"] = ",".join(f"{v}{sfx}" for sfx in LEADS.values() for v in HOURLY_VARS)
     if source == "forecast":
         params["forecast_days"] = 2
     else:
@@ -100,7 +119,7 @@ def extract_weather(
 ) -> list[Path]:
     """Écrit la météo dans la couche bronze et renvoie la liste des fichiers écrits.
 
-    - archive / historical_forecast : un fichier par année civile,
+    - archive / historical_forecast / previous_runs : un fichier par année civile,
       bronze/weather/{source}/AAAA.parquet, toujours du 1er janvier au 31 décembre
       (ou à aujourd'hui pour l'année en cours). Une année déjà complète, avec les mêmes
       villes, est sautée ; l'année en cours est toujours retéléchargée ;

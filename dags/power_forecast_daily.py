@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 
 from airflow.sdk import dag, task
 
-WEATHER_SOURCE = "historical_forecast"  # prévisions archivées, jamais la météo observée (D6)
+WEATHER_SOURCE = "previous_runs"  # prévision émise la veille, jamais la météo observée (D15)
 DBT_DIR = "/opt/project/dbt"
 DBT_BIN = "/opt/dbt-venv/bin/dbt"  # environnement Python séparé d'Airflow (D12)
 

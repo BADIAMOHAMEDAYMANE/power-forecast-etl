@@ -52,7 +52,11 @@ def _read_consumption(start: date, end: date) -> pd.DataFrame:
 
 
 def _read_weather(start: date, end: date, source: str) -> pd.DataFrame:
-    """Années de la période ; pour `forecast`, le dernier instantané (demain compris)."""
+    """Années de la période ; pour `forecast`, le dernier instantané (demain compris).
+
+    Pour `previous_runs`, chaque fichier contient les sources `previous_day1` et
+    `previous_day2` (voir extract.weather._to_long).
+    """
     files = sorted((BRONZE_DIR / "weather" / source).glob("*.parquet"))
     if source == "forecast":
         return _read_parquets(files[-1:])

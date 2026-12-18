@@ -13,7 +13,7 @@ from datetime import date
 
 from power_forecast import pipeline
 
-WEATHER_SOURCES = ["archive", "historical_forecast", "forecast"]
+WEATHER_SOURCES = ["previous_runs", "historical_forecast", "archive", "forecast"]
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -23,7 +23,8 @@ def main(argv: list[str] | None = None) -> None:
         p = sub.add_parser(name)
         p.add_argument("--start", type=date.fromisoformat, required=True)
         p.add_argument("--end", type=date.fromisoformat, default=date.today())
-        p.add_argument("--weather-source", choices=WEATHER_SOURCES, default="historical_forecast")
+        # Par défaut, la météo d'entraînement : la prévision émise la veille (D15).
+        p.add_argument("--weather-source", choices=WEATHER_SOURCES, default="previous_runs")
 
     args = parser.parse_args(argv)
     if args.start > args.end:

@@ -48,5 +48,12 @@ seeds:
         longitude: double precision
         weight: bigint
 
+vars:
+  # Trou de l'archive GFS d'Open-Meteo (previous_day1), mesuré le 18/12/2026 sur les
+  # 8 villes : du 30/12/2023 00:00 au 19/01/2024 11:00 UTC inclus (492 heures).
+  # Seule exception tolérée par le test assert_temperature_available. Intervalle [début, fin[.
+  gfs_gap_start: "2023-12-30 00:00:00+00"
+  gfs_gap_end: "2024-01-19 12:00:00+00"
+
 flags:
   send_anonymous_usage_stats: false

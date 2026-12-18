@@ -68,7 +68,7 @@ GET https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-nati
 | `archive` | `https://archive-api.open-meteo.com/v1/archive` | météo « observée » (réanalyse), pour l'analyse |
 | `historical_forecast` | `https://historical-forecast-api.open-meteo.com/v1/forecast` | premières heures de chaque prévision, assemblées (presque de l'observé), disponibles au moins depuis le 01/03/2021 (testé) : prévu pour l'entraînement, remplacé par `previous_runs` (D15) |
 | `forecast` | `https://api.open-meteo.com/v1/forecast` | prévision à 2 jours (`forecast_days=2`) : **pour prédire demain** |
-| `previous_runs` | `https://previous-runs-api.open-meteo.com/v1/forecast` | valeur prévue 24 h (`_previous_day1`) ou 48 h (`_previous_day2`) avant l'heure cible ; modèle GFS (`models=gfs_global`) archivé depuis 2021, trou du 30/12/2023 au 18/01/2024 environ : **pour entraîner le modèle** (D15, depuis le 18/12/2026) |
+| `previous_runs` | `https://previous-runs-api.open-meteo.com/v1/forecast` | valeur prévue 24 h (`_previous_day1`) ou 48 h (`_previous_day2`) avant l'heure cible ; modèle GFS (`models=gfs_global`) archivé depuis 2021, trou du 30/12/2023 00:00 au 19/01/2024 11:00 UTC (492 heures) ; **avant le 19/01/2024 12:00 UTC, seule la température est archivée** (rayonnement, vent et nuages vides, vérifié à la source) ; 8 villes et 8 variables sur un an : 3,7 Mo, environ 20 s : **pour entraîner le modèle** (D15, depuis le 18/12/2026) |
 
 Pourquoi ne pas entraîner sur l'archive ? En production, le modèle ne connaîtra que la **prévision** météo de demain, jamais la météo réelle. L'entraîner sur la météo réelle le rendrait trop optimiste : c'est une fuite d'information. Garde l'archive pour mesurer l'écart.
 
