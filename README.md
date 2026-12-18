@@ -89,7 +89,9 @@ Airflow ne contient aucune logique : chaque tâche appelle une fonction du packa
 
 ## Résultats
 
-Période de test : `<à mesurer>` (jamais vue pendant l'entraînement ni le réglage).
+La tâche, la règle anti-fuite et le protocole d'évaluation ont été fixés avant tout code de modélisation : [docs/cadrage.md](docs/cadrage.md).
+
+Période de test : 01/01/2026 → 17/12/2026 (jamais vue pendant l'entraînement ni le réglage).
 
 | Modèle | MAPE | MAE (MW) |
 |---|---|---|
@@ -133,7 +135,7 @@ dbt/                  modèles SQL staging et marts, seeds (villes, jours féri�
 dags/                 DAG Airflow (orchestration seulement)
 sql/                  schéma silver, créé au premier démarrage de PostgreSQL
 config/cities.yaml    villes météo et poids de population
-docs/                 décisions techniques, sources de données
+docs/                 cadrage du modèle, décisions techniques, sources de données
 ```
 
 ## Limites et pistes
