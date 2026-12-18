@@ -1,6 +1,9 @@
 """Enchaînement des étapes. Indépendant de tout orchestrateur : Airflow (semaine 2) ne fera
 qu'appeler ces fonctions, une tâche par étape.
 """
+
+from __future__ import annotations
+
 from datetime import date
 
 import pandas as pd
@@ -10,6 +13,7 @@ from power_forecast.extract.eco2mix import extract_definitive, extract_realtime
 from power_forecast.extract.weather import extract_weather
 from power_forecast.load.postgres import get_engine, upsert
 from power_forecast.transform.clean import clean_consumption
+
 
 def _between(df: pd.DataFrame, col: str, start: date, end: date) -> pd.DataFrame:
     """Garde les lignes dont `col` est dans [start 00:00 UTC, lendemain de end 00:00 UTC[."""
