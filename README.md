@@ -2,7 +2,7 @@
 
 > Un pipeline de données quotidien qui croise la consommation électrique nationale (RTE) et la météo de 8 grandes villes, nettoie les pièges du changement d'heure, alimente un entrepôt PostgreSQL modélisé avec dbt, puis prévoit la consommation heure par heure du lendemain.
 
-🚧 **Projet en cours.** Le pipeline, l'entrepôt de données et l'orchestration quotidienne sont terminés et tournent. Le modèle de prévision et le tableau de bord sont en cours : les sections marquées `<à mesurer>` seront remplies avec des résultats réels.
+🚧 **Projet en cours.** Le pipeline, l'entrepôt de données, l'orchestration quotidienne et la table des variables du modèle (testée contre les fuites) sont terminés et tournent. Le modèle de prévision et le tableau de bord sont en cours : les sections marquées `<à mesurer>` seront remplies avec des résultats réels.
 
 <!-- GIF du tableau de bord ici (modèle et tableau de bord en cours) -->
 
@@ -20,8 +20,8 @@ flowchart LR
     M[API Open-Meteo<br/>8 villes] --> B
     B[(Bronze<br/>Parquet brut,<br/>jamais modifié)] --> C[Nettoyage Python<br/>heure d'été, trous,<br/>priorité des sources]
     C --> D[(Silver<br/>PostgreSQL)]
-    D --> E[dbt<br/>schéma en étoile<br/>+ 25 tests]
-    E --> F[(Gold<br/>faits, dimensions)]
+    D --> E[dbt<br/>schéma en étoile<br/>+ 45 tests]
+    E --> F[(Gold<br/>faits, dimensions,<br/>variables du modèle)]
     F -.-> G[LightGBM + MLflow<br/>en cours]
     F -.-> H[Tableau de bord Streamlit<br/>en cours]
     O{{Airflow 3<br/>chaque jour à 06:00 UTC}} -.-> B & C & E
@@ -36,7 +36,7 @@ Chaque choix technique est justifié dans le [journal des décisions](docs/decis
 | Source | Contenu | Licence |
 |---|---|---|
 | [éCO2mix national](https://odre.opendatasoft.com/explore/dataset/eco2mix-national-cons-def/) (RTE via ODRÉ) | consommation nationale au quart d'heure depuis 2012, prévision J-1 de RTE | Licence Ouverte v2.0 (Etalab) |
-| [Open-Meteo](https://open-meteo.com/) | température, rayonnement, vent, nébulosité, à l'heure | CC BY 4.0 |
+| [Open-Meteo](https://open-meteo.com/) | température, rayonnement, vent, nébulosité, à l'heure, **telles que prévues la veille** (modèle GFS ; avant 2024, seule la température est archivée) | CC BY 4.0 |
 
 La température « nationale » est la moyenne des 8 villes pondérée par la population de leur aire d'attraction (INSEE), calculée en SQL. Détails, volumes et accès : [docs/sources.md](docs/sources.md).
 
@@ -56,8 +56,9 @@ Autres traitements :
 
 | Où | Quoi |
 |---|---|
-| `pytest` (20 tests unitaires + 3 d'intégration PostgreSQL) | chaque règle de nettoyage, les réessais HTTP, l'upsert et sa règle de priorité |
-| `dbt build` (25 tests) | clés uniques et non nulles ; **aucune heure manquante** ; consommation entre 25 000 et 100 000 MW (réel : 29 916 à 90 252 MW) ; **moins de 0,1 % d'heures imputées** ; température nationale présente sur toutes les heures couvertes par la météo ; 11 jours fériés par an |
+| `pytest` (21 tests unitaires + 3 d'intégration PostgreSQL) | chaque règle de nettoyage, les réessais HTTP, l'upsert et sa règle de priorité |
+| `dbt build` (45 tests) | clés uniques et non nulles ; **aucune heure manquante** ; consommation entre 25 000 et 100 000 MW (réel : 29 916 à 90 252 MW) ; **moins de 0,1 % d'heures imputées** ; température nationale présente sur toutes les heures couvertes par la météo, sauf un trou documenté de l'archive météo ; 11 jours fériés par an |
+| tests anti-fuite (dbt, sur `ml_features`) | réponses connues écrites à la main pour 15 heures à prévoir (bornes du découpage, changements d'heure) ; recalcul de **toutes** les heures avec l'historique masqué après J 10:00 UTC. Vérifiés en introduisant 4 erreurs exprès : toutes attrapées |
 | fraîcheur des sources (dbt) | alerte si silver n'a pas été rechargé depuis 26 h, erreur après 50 h |
 
 ### En chiffres (backfill du 18/12/2026)
@@ -68,10 +69,10 @@ Autres traitements :
 | Lignes brutes éCO2mix lues | 174 044 |
 | Heures chargées (`silver.consumption_hourly`) | 43 511, **aucune heure manquante** |
 | Heures imputées | 5 : une par passage à l'heure d'hiver, de 2022 à 2026 |
-| Lignes météo (8 villes) | 348 096 |
+| Lignes météo (8 villes, prévision de la veille et de l'avant-veille) | 696 192 |
 | Durée d'un `transform-load` complet | environ 37 s |
 | Relance du pipeline | idempotente : aucun doublon, aucun changement |
-| Corrélation consommation / température nationale | −0,59 : plus il fait froid, plus on consomme |
+| Corrélation consommation / température nationale | −0,57 avec la prévision émise la veille (−0,59 avec une météo quasi observée) : plus il fait froid, plus on consomme |
 
 ## Orchestration quotidienne (Airflow)
 
@@ -89,7 +90,7 @@ Airflow ne contient aucune logique : chaque tâche appelle une fonction du packa
 
 ## Résultats
 
-La tâche, la règle anti-fuite et le protocole d'évaluation ont été fixés avant tout code de modélisation : [docs/cadrage.md](docs/cadrage.md).
+La tâche, la règle anti-fuite et le protocole d'évaluation ont été fixés avant tout code de modélisation : [docs/cadrage.md](docs/cadrage.md). Les variables du modèle sont construites en SQL, dans `ml_features` : une ligne par heure à prévoir, avec uniquement ce qui est connu à J 12:00 UTC (calendrier, température prévue la veille, consommation jusqu'à J 10:00 UTC).
 
 Période de test : 01/01/2026 → 17/12/2026 (jamais vue pendant l'entraînement ni le réglage).
 
@@ -113,6 +114,7 @@ pip install -r requirements.txt
 pip install -e .            # installe le package du projet
 cp .env.example .env        # puis remplace les valeurs change_me_local_only
 make db-up                  # PostgreSQL dans Docker, port 5433
+make db-migrate             # applique le schéma et les migrations de sql/ (sans risque si déjà fait)
 make test                   # tests unitaires
 make backfill               # historique depuis 2022 (premier lancement : plusieurs minutes)
 make dbt-build              # couche gold : modèles + tests de qualité
@@ -131,7 +133,7 @@ Interface : http://localhost:8081, avec le compte `AIRFLOW_ADMIN_USER` / `AIRFLO
 ```
 src/power_forecast/   package Python : extract/ (API), transform/ (nettoyage), load/ (upsert), pipeline.py, cli.py
 tests/                tests pytest (unitaires, et intégration PostgreSQL marquée « db »)
-dbt/                  modèles SQL staging et marts, seeds (villes, jours fériés), tests de qualité
+dbt/                  modèles SQL staging, marts et ml (variables du modèle), seeds (villes, jours fériés), tests de qualité et anti-fuite
 dags/                 DAG Airflow (orchestration seulement)
 sql/                  schéma silver, créé au premier démarrage de PostgreSQL
 config/cities.yaml    villes météo et poids de population

@@ -1,0 +1,121 @@
+version: 2
+
+models:
+  - name: ml_features
+    description: >
+      Une ligne par cible (heure UTC de J+1), avec uniquement des variables connues à
+      J 12:00 UTC (règle anti-fuite, D16). meta.role donne le rôle de chaque colonne :
+      key, split, target, benchmark (référence à battre, jamais une variable), feature,
+      check (variable de contrôle, pour un essai). Les variables (feature) sont testées
+      non vides sur les cibles d'entraînement, de validation et de test.
+    columns:
+      - name: ts_utc
+        description: Heure cible, en UTC.
+        config: {meta: {role: key}}
+        data_tests: [unique, not_null]
+      - name: target_date
+        description: Jour J+1 de la cible, en UTC.
+        config: {meta: {role: key}}
+        data_tests: [not_null]
+      - name: issued_at_utc
+        description: Moment de la prévision, J 12:00 UTC.
+        config: {meta: {role: key}}
+        data_tests: [not_null]
+      - name: split
+        description: >
+          Découpage dans le temps (D17). warmup = 7 premiers jours, sans retard de 168 h ;
+          gfs_gap = jours touchés par le trou de l'archive météo ; after_test = après le
+          17/12/2026.
+        config: {meta: {role: split}}
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [warmup, gfs_gap, train, validation, test, after_test]
+
+      - name: target_mw
+        description: Consommation réelle de l'heure cible, en MW. Ce qu'on prévoit.
+        config: {meta: {role: target}}
+        data_tests:
+          - not_null: &in_splits
+              config:
+                where: "split in ('train', 'validation', 'test')"
+      - name: target_is_imputed
+        description: Heure cible interpolée (D4), à exclure de l'évaluation.
+        config: {meta: {role: target}}
+        data_tests:
+          - not_null: *in_splits
+      - name: target_nature_priority
+        description: Fiabilité de la consommation cible (D10), pour présenter les résultats.
+        config: {meta: {role: target}}
+      - name: rte_forecast_mw
+        description: Prévision J-1 de RTE. Référence à battre, JAMAIS une variable.
+        config: {meta: {role: benchmark}}
+
+      - name: hour_local
+        description: Heure de Paris de la cible (0 à 23).
+        config: {meta: {role: feature}}
+        data_tests:
+          - not_null: *in_splits
+      - name: day_of_week
+        description: 1 = lundi ... 7 = dimanche, jour de Paris.
+        config: {meta: {role: feature}}
+        data_tests:
+          - not_null: *in_splits
+      - name: month
+        config: {meta: {role: feature}}
+        data_tests:
+          - not_null: *in_splits
+      - name: day_of_year
+        config: {meta: {role: feature}}
+        data_tests:
+          - not_null: *in_splits
+      - name: is_weekend
+        config: {meta: {role: feature}}
+        data_tests:
+          - not_null: *in_splits
+      - name: is_holiday
+        config: {meta: {role: feature}}
+        data_tests:
+          - not_null: *in_splits
+      - name: is_bridge
+        config: {meta: {role: feature}}
+        data_tests:
+          - not_null: *in_splits
+
+      - name: temperature_c
+        description: Température nationale de l'heure cible, prévue la veille (D15).
+        config: {meta: {role: feature}}
+        data_tests:
+          - not_null: *in_splits
+      - name: temperature_mean_24h_c
+        description: Moyenne de temperature_c sur les 24 heures qui finissent à la cible.
+        config: {meta: {role: feature}}
+        data_tests:
+          - not_null: *in_splits
+      - name: temperature_d2_c
+        description: Température prévue l'avant-veille. Remplace temperature_c pour un essai.
+        config: {meta: {role: check}}
+        data_tests:
+          - not_null: *in_splits
+
+      - name: lag_48h_mw
+        description: Consommation à t - 48 h.
+        config: {meta: {role: feature}}
+        data_tests:
+          - not_null: *in_splits
+      - name: lag_168h_mw
+        description: Consommation à t - 168 h (même heure, une semaine avant).
+        config: {meta: {role: feature}}
+        data_tests:
+          - not_null: *in_splits
+      - name: last_known_mw
+        description: Dernière consommation publiée à l'émission, J 10:00 UTC.
+        config: {meta: {role: feature}}
+        data_tests:
+          - not_null: *in_splits
+      - name: prev_day_mean_mw
+        description: Consommation moyenne de J-1 (jour UTC entier).
+        config: {meta: {role: feature}}
+        data_tests:
+          - not_null: *in_splits
