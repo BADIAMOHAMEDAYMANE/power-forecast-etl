@@ -51,6 +51,18 @@ Autres traitements :
 
 Chaque règle est couverte par un test (`tests/`), et dbt vérifie la complétude et la plausibilité de l'entrepôt.
 
+### En chiffres (backfill du 18/12/2026)
+
+| | |
+|---|---|
+| Période couverte | 01/01/2022 → 18/12/2026 |
+| Lignes brutes éCO2mix lues | 174 044 |
+| Heures chargées (`silver.consumption_hourly`) | 43 511, **aucune heure manquante** (vérifié en SQL) |
+| Heures imputées | 5 : une par passage à l'heure d'hiver, de 2022 à 2026 |
+| Lignes météo (8 villes) | 348 096 |
+| Durée d'un `transform-load` complet | environ 37 s |
+| Relance du pipeline | idempotente : aucun doublon, aucun changement |
+
 ## Résultats
 
 Période de test : `<à mesurer>` (jamais vue pendant l'entraînement ni le réglage).
@@ -66,11 +78,14 @@ Période de test : `<à mesurer>` (jamais vue pendant l'entraînement ni le rég
 `<à rédiger en semaine 3 : les pires jours et leurs causes>`
 
 ## Lancer le projet
-
 ```bash
-cp .env.example .env
-docker compose up -d
-python -m power_forecast.cli run --start 2022-01-01
+conda create -n power python=3.12 -y && conda activate power
+pip install -r requirements.txt
+pip install -e .            # installe le package du projet
+cp .env.example .env        # puis change le mot de passe
+make db-up                  # PostgreSQL dans Docker, port 5433
+make test                   # tests unitaires
+make backfill               # historique depuis 2022 (premier lancement : plusieurs minutes)
 ```
 
 ## Limites et pistes

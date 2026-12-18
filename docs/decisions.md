@@ -14,4 +14,5 @@ Les décisions D1 à D8 ont été prises au démarrage du projet. Relis-les, ref
 | D6 | Le modèle est entraîné sur les **prévisions météo archivées**, pas sur la météo observée. | En production, on ne connaît que la prévision de demain. Sinon, le score de test serait trop optimiste (fuite d'information). |
 | D7 | Le PostgreSQL du projet écoute sur le port **5433**. | Le 5432 est pris par le PostgreSQL Homebrew de la machine. |
 | D8 | Le pipeline est un **package Python avec une CLI**, et Airflow ne fait que l'appeler. | On le teste sans Airflow, et on peut changer d'orchestrateur sans réécrire la logique. |
-| D9 | *(à toi)* | |
+| D9 | L'`upsert` envoie les données par paquets de 1 000 lignes (`chunksize=1_000`). | ____ |
+| D10 | `nature_priority` d'une heure = la priorité la **plus faible** de ses mesures ; vide pour une heure imputée. | ____ |
