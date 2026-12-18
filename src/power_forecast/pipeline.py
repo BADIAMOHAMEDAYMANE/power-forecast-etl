@@ -1,18 +1,28 @@
-"""Enchaînement des étapes. Indépendant de tout orchestrateur : Airflow (semaine 2) ne fera
-qu'appeler ces fonctions, une tâche par étape.
+"""Enchaînement des étapes. Indépendant de tout orchestrateur : le DAG Airflow
+(dags/power_forecast_daily.py) ne fait qu'appeler ces fonctions, une tâche par étape (D8).
 """
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 
 from power_forecast.config import BRONZE_DIR, load_cities
-from power_forecast.extract.eco2mix import extract_definitive, extract_realtime
-from power_forecast.extract.weather import extract_weather
+from power_forecast.extract import eco2mix
+from power_forecast.extract import weather as open_meteo
 from power_forecast.load.postgres import get_engine, upsert
 from power_forecast.transform.clean import clean_consumption
+
+# Exécution quotidienne : on retraite les 120 derniers jours. RTE publie le consolidé avec
+# jusqu'à 3 mois de retard (septembre et octobre 2026 sont arrivés mi-décembre) : sur cette
+# fenêtre, l'upsert remplace le temps réel par le consolidé dès qu'il paraît (D5, D13).
+LOOKBACK_DAYS = 120
+
+
+def daily_window(run_day: date, lookback_days: int = LOOKBACK_DAYS) -> tuple[date, date]:
+    """Période [start, end] traitée par l'exécution quotidienne du jour `run_day`."""
+    return run_day - timedelta(days=lookback_days), run_day
 
 
 def _between(df: pd.DataFrame, col: str, start: date, end: date) -> pd.DataFrame:
@@ -50,28 +60,38 @@ def _read_weather(start: date, end: date, source: str) -> pd.DataFrame:
     return _between(_read_parquets(years), "ts_utc", start, end)
 
 
-def extract(start: date, end: date, weather_source: str) -> None:
-    """TODO (semaine 1, jour 5) : appeler extract_definitive, extract_realtime et
-    extract_weather (villes de config/cities.yaml, dossier BRONZE_DIR), puis afficher
-    le nombre de fichiers écrits par source.
-    """
-    definitive = extract_definitive(start, end, BRONZE_DIR)
-    realtime = extract_realtime(BRONZE_DIR, run_date=date.today())
-    weather = extract_weather(load_cities(), start, end, weather_source, BRONZE_DIR)
+def extract_eco2mix(start: date, end: date) -> None:
+    """Bronze éCO2mix : mois consolidés/définitifs de [start, end] + instantané temps réel.
 
+    L'instantané porte la date du jour réel (pas celle de l'exécution) : l'API temps réel
+    ne renvoie que la fenêtre actuelle.
+    """
+    definitive = eco2mix.extract_definitive(start, end, BRONZE_DIR)
+    realtime = eco2mix.extract_realtime(BRONZE_DIR, run_date=date.today())
     print(f"éCO2mix définitif : {len(definitive)} fichier(s) écrit(s)")
     print(f"éCO2mix temps réel : instantané {realtime.name}")
-    print(f"Météo {weather_source} : {len(weather)} fichier(s) écrit(s)")
+
+
+def extract_weather(start: date, end: date, weather_source: str) -> None:
+    """Bronze météo : villes de config/cities.yaml, source `weather_source`."""
+    written = open_meteo.extract_weather(load_cities(), start, end, weather_source, BRONZE_DIR)
+    print(f"Météo {weather_source} : {len(written)} fichier(s) écrit(s)")
+
+
+def extract(start: date, end: date, weather_source: str) -> None:
+    """Les deux extractions à la suite (CLI). Airflow les lance en parallèle."""
+    extract_eco2mix(start, end)
+    extract_weather(start, end, weather_source)
 
 
 def transform_load(start: date, end: date, weather_source: str) -> None:
-    """TODO (semaine 1, jour 5) :
-    1. lire les fichiers bronze qui couvrent [start, end] (éCO2mix définitif + DERNIER
-       instantané temps réel ; météo de `weather_source`) ;
-    2. clean_consumption(...) et mise au format de silver.weather_hourly ;
-    3. upsert(...) dans les deux tables, avec priority_col="nature_priority" pour la
-       consommation ;
-    4. afficher lignes lues / lignes chargées / heures imputées.
+    """Bronze -> silver sur [start, end] :
+    1. lit les fichiers bronze (éCO2mix définitif + DERNIER instantané temps réel ;
+       météo de `weather_source`) ;
+    2. nettoie la consommation (clean_consumption) et dédoublonne la météo ;
+    3. upsert dans les deux tables ; pour la consommation, une donnée moins fiable
+       n'écrase jamais une donnée plus fiable (priority_col, D5) ;
+    4. affiche lignes lues / lignes chargées / heures imputées.
     """
     engine = get_engine()
 

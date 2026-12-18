@@ -1,0 +1,12 @@
+# Ce que `docker build` n'envoie pas : l'image n'a besoin que de pyproject.toml,
+# requirements.txt et src/. Le .env (secrets) ne doit jamais entrer dans une image.
+.git
+.env
+data/
+logs/
+dbt/target/
+dbt/logs/
+**/__pycache__
+.pytest_cache/
+.ruff_cache/
+*.egg-info

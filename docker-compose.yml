@@ -1,4 +1,48 @@
-# Semaine 1 : PostgreSQL seul. Airflow sera ajouté en semaine 2 (voir docs/ROADMAP.md).
+# PostgreSQL (données du projet + base de métadonnées d'Airflow) et Airflow 3.
+#   make db-up      : PostgreSQL seul (semaine 1, tests, dbt en local)
+#   make airflow-up : tout, interface Airflow sur http://localhost:8081
+#
+# Airflow est une version simplifiée du docker-compose officiel d'Airflow 3.4.1
+# (https://airflow.apache.org/docs/apache-airflow/3.4.1/docker-compose.yaml) :
+# LocalExecutor au lieu de Celery (pas de Redis ni de worker), pas de triggerer (aucune
+# tâche « différable »), et sa base de métadonnées est une base `airflow` sur le même
+# serveur PostgreSQL que les données (D12).
+
+x-airflow-common: &airflow-common
+  build: .
+  image: power-forecast-airflow:3.4.1
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}   # chiffre les mots de passe des connexions Airflow
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?ajoute AIRFLOW_JWT_SECRET dans .env (voir .env.example)}
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL: "30"   # un nouveau DAG apparaît en 30 s
+    AIRFLOW__API__WORKERS: "1"                        # usage local : un seul processus web
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # Le projet vu depuis les conteneurs : PostgreSQL s'appelle `postgres`, port 5432
+    # (le 5433 n'existe que sur ta machine). Ces valeurs remplacent celles de .env.
+    POSTGRES_USER: ${POSTGRES_USER}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    POSTGRES_DB: ${POSTGRES_DB}
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./logs:/opt/airflow/logs
+    - ./src:/opt/project/src
+    - ./config:/opt/project/config:ro
+    - ./data:/opt/project/data
+    - ./dbt:/opt/project/dbt
+  depends_on: &airflow-depends-on
+    postgres:
+      condition: service_healthy
+
 services:
   postgres:
     image: postgres:17
@@ -16,6 +60,86 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Une seule fois avant les autres : crée la base `airflow` si elle manque (ton volume
+  # existe déjà, donc sql/ ne sera pas rejoué), migre son schéma, crée le compte admin.
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        set -e
+        python - <<'PY'
+        import os
+        import psycopg
+        with psycopg.connect(
+            host="postgres",
+            dbname=os.environ["POSTGRES_DB"],
+            user=os.environ["POSTGRES_USER"],
+            password=os.environ["POSTGRES_PASSWORD"],
+            autocommit=True,
+        ) as conn:
+            exists = conn.execute("select 1 from pg_database where datname = 'airflow'").fetchone()
+            if exists is None:
+                conn.execute("create database airflow")
+                print("Base airflow créée")
+        PY
+        exec /entrypoint airflow version
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER:-admin}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?ajoute AIRFLOW_ADMIN_PASSWORD dans .env (voir .env.example)}
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "127.0.0.1:8081:8080"   # 8081 côté machine : le 8080 est déjà pris (phpMyAdmin)
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Avec le LocalExecutor, c'est le scheduler qui exécute les tâches.
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends-on
+      airflow-init:
+        condition: service_completed_successfully
 
 volumes:
   pgdata:

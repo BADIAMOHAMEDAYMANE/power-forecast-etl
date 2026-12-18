@@ -86,7 +86,19 @@ cp .env.example .env        # puis change le mot de passe
 make db-up                  # PostgreSQL dans Docker, port 5433
 make test                   # tests unitaires
 make backfill               # historique depuis 2022 (premier lancement : plusieurs minutes)
+make dbt-build              # couche gold (modèles + tests de qualité)
 ```
+
+### Orchestration quotidienne (Airflow 3.4.1)
+```bash
+make airflow-up             # construit l'image et démarre Airflow (premier lancement : quelques minutes)
+make dag-check              # le DAG est chargé, sans erreur d'import
+make dag-trigger            # lance une exécution (à suivre dans l'interface)
+```
+Interface : http://localhost:8081, avec le compte `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` de `.env`.
+Le DAG `power_forecast_daily` tourne chaque jour à 06:00 UTC : extraction éCO2mix et météo en
+parallèle, chargement silver, puis `dbt build`. Chaque exécution retraite les 120 derniers jours,
+pour récupérer les données consolidées que RTE publie avec retard.
 
 ## Limites et pistes
 

@@ -3,6 +3,17 @@ name = "power-forecast"
 version = "0.1.0"
 description = "Pipeline ETL (éCO2mix + Open-Meteo) et prévision J+1 de la consommation électrique française"
 requires-python = ">=3.11"
+# Bornes larges : les versions exactes sont figées par requirements.txt en local, et par
+# le fichier de contraintes d'Airflow dans l'image Docker (D12).
+dependencies = [
+    "requests>=2.32",
+    "pandas>=2.2",
+    "pyarrow>=15",
+    "sqlalchemy>=2.0",
+    "psycopg[binary]>=3.2",
+    "python-dotenv>=1.0",
+    "pyyaml>=6.0",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
