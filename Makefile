@@ -1,6 +1,6 @@
 # Raccourcis. Les commandes Python supposent que l'environnement du projet est activé.
 .PHONY: db-up db-down db-shell db-migrate test test-all lint backfill dbt-debug dbt-build \
-	airflow-up airflow-down dag-check dag-trigger
+	airflow-up airflow-down dag-check dag-trigger train mlflow-ui
 
 db-up:        ## Démarre PostgreSQL (Docker)
 	docker compose up -d postgres
@@ -46,3 +46,9 @@ dag-check:    ## Liste les DAG chargés et les erreurs d'import
 
 dag-trigger:  ## Demande une exécution du DAG au scheduler (suivi dans l'interface)
 	docker compose exec airflow-scheduler airflow dags trigger power_forecast_daily
+
+train:        ## Entraîne sur 2022-2024 et compare les modèles sur la validation 2025
+	python -m power_forecast.cli train
+
+mlflow-ui:    ## Interface MLflow : http://localhost:5001 (le port 5000 est souvent pris sur macOS)
+	mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001

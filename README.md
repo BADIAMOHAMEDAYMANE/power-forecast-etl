@@ -2,7 +2,7 @@
 
 > Un pipeline de données quotidien qui croise la consommation électrique nationale (RTE) et la météo de 8 grandes villes, nettoie les pièges du changement d'heure, alimente un entrepôt PostgreSQL modélisé avec dbt, puis prévoit la consommation heure par heure du lendemain.
 
-🚧 **Projet en cours.** Le pipeline, l'entrepôt de données, l'orchestration quotidienne et la table des variables du modèle (testée contre les fuites) sont terminés et tournent. Le modèle de prévision et le tableau de bord sont en cours : les sections marquées `<à mesurer>` seront remplies avec des résultats réels.
+🚧 **Projet en cours.** Le pipeline, l'entrepôt de données, l'orchestration quotidienne et la table des variables du modèle (testée contre les fuites) sont terminés et tournent. Le modèle est entraîné et validé sur 2025 ; l'évaluation finale sur 2026 et le tableau de bord sont en cours : les sections marquées `<à mesurer>` seront remplies avec des résultats réels.
 
 <!-- GIF du tableau de bord ici (modèle et tableau de bord en cours) -->
 
@@ -22,7 +22,7 @@ flowchart LR
     C --> D[(Silver<br/>PostgreSQL)]
     D --> E[dbt<br/>schéma en étoile<br/>+ 45 tests]
     E --> F[(Gold<br/>faits, dimensions,<br/>variables du modèle)]
-    F -.-> G[LightGBM + MLflow<br/>en cours]
+    F --> G[LightGBM + MLflow]
     F -.-> H[Tableau de bord Streamlit<br/>en cours]
     O{{Airflow 3<br/>chaque jour à 06:00 UTC}} -.-> B & C & E
 ```
@@ -56,7 +56,7 @@ Autres traitements :
 
 | Où | Quoi |
 |---|---|
-| `pytest` (21 tests unitaires + 3 d'intégration PostgreSQL) | chaque règle de nettoyage, les réessais HTTP, l'upsert et sa règle de priorité |
+| `pytest` (31 tests unitaires + 3 d'intégration PostgreSQL) | chaque règle de nettoyage, les réessais HTTP, l'upsert et sa règle de priorité, les métriques, et le **contrat des variables** : le code d'entraînement refuse toute colonne que dbt ne déclare pas comme variable, dont la prévision RTE |
 | `dbt build` (45 tests) | clés uniques et non nulles ; **aucune heure manquante** ; consommation entre 25 000 et 100 000 MW (réel : 29 916 à 90 252 MW) ; **moins de 0,1 % d'heures imputées** ; température nationale présente sur toutes les heures couvertes par la météo, sauf un trou documenté de l'archive météo ; 11 jours fériés par an |
 | tests anti-fuite (dbt, sur `ml_features`) | réponses connues écrites à la main pour 15 heures à prévoir (bornes du découpage, changements d'heure) ; recalcul de **toutes** les heures avec l'historique masqué après J 10:00 UTC. Vérifiés en introduisant 4 erreurs exprès : toutes attrapées |
 | fraîcheur des sources (dbt) | alerte si silver n'a pas été rechargé depuis 26 h, erreur après 50 h |
@@ -92,6 +92,8 @@ Airflow ne contient aucune logique : chaque tâche appelle une fonction du packa
 
 La tâche, la règle anti-fuite et le protocole d'évaluation ont été fixés avant tout code de modélisation : [docs/cadrage.md](docs/cadrage.md). Les variables du modèle sont construites en SQL, dans `ml_features` : une ligne par heure à prévoir, avec uniquement ce qui est connu à J 12:00 UTC (calendrier, température prévue la veille, consommation jusqu'à J 10:00 UTC).
 
+**Validation 2025** (a servi à choisir les variables et le nombre d'arbres) : LightGBM **2,00 %** de MAPE, RTE 2,81 %, naïf 6,43 %. LightGBM bat RTE 10 mois sur 12, mais pas en janvier ni en février ; son avantage vient surtout d'un biais systématique de la prévision RTE sur nos données (environ −1 000 MW depuis 2023). Détails, essais et vérifications : [docs/resultats.md](docs/resultats.md).
+
 Période de test : 01/01/2026 → 17/12/2026 (jamais vue pendant l'entraînement ni le réglage).
 
 | Modèle | MAPE | MAE (MW) |
@@ -118,6 +120,9 @@ make db-migrate             # applique le schéma et les migrations de sql/ (san
 make test                   # tests unitaires
 make backfill               # historique depuis 2022 (premier lancement : plusieurs minutes)
 make dbt-build              # couche gold : modèles + tests de qualité
+brew install libomp        # macOS seulement : OpenMP, nécessaire à LightGBM
+make train                 # entraîne sur 2022-2024, compare sur 2025 (environ 1 min)
+make mlflow-ui              # suivi des essais : http://localhost:5001
 ```
 
 Orchestration quotidienne :
@@ -131,13 +136,13 @@ Interface : http://localhost:8081, avec le compte `AIRFLOW_ADMIN_USER` / `AIRFLO
 ## Organisation du dépôt
 
 ```
-src/power_forecast/   package Python : extract/ (API), transform/ (nettoyage), load/ (upsert), pipeline.py, cli.py
+src/power_forecast/   package Python : extract/ (API), transform/ (nettoyage), load/ (upsert), model/ (variables, métriques, entraînement), pipeline.py, cli.py
 tests/                tests pytest (unitaires, et intégration PostgreSQL marquée « db »)
 dbt/                  modèles SQL staging, marts et ml (variables du modèle), seeds (villes, jours fériés), tests de qualité et anti-fuite
 dags/                 DAG Airflow (orchestration seulement)
 sql/                  schéma silver, créé au premier démarrage de PostgreSQL
 config/cities.yaml    villes météo et poids de population
-docs/                 cadrage du modèle, décisions techniques, sources de données
+docs/                 cadrage du modèle, résultats, décisions techniques, sources de données
 ```
 
 ## Limites et pistes
@@ -149,9 +154,9 @@ docs/                 cadrage du modèle, décisions techniques, sources de donn
 
 ## Stack
 
-**En place :** Python 3.12 · pandas · PostgreSQL 17 · dbt 1.12 · Apache Airflow 3.4 · Docker Compose · pytest · ruff
+**En place :** Python 3.12 · pandas · PostgreSQL 17 · dbt 1.12 · Apache Airflow 3.4 · Docker Compose · LightGBM 4.7 · MLflow 3.18 · pytest · ruff
 
-**En cours :** LightGBM · MLflow · Streamlit · GitHub Actions
+**En cours :** Streamlit · GitHub Actions
 
 ## Mentions
 

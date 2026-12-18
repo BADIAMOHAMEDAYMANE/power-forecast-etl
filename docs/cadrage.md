@@ -51,7 +51,7 @@
 | Couverture GFS mesurée (8 villes, 2022 → 18/12/2026) : température complète, **sauf du 30/12/2023 00:00 au 19/01/2024 11:00 UTC** (492 heures, toutes les villes). Le rayonnement, le vent et les nuages prévus la veille n'existent qu'**à partir du 19/01/2024 12:00 UTC** (vérifié directement auprès de l'API) | les jours touchés sont retirés de l'entraînement ; validation et test sont complets. **Seule la température sert de variable météo** : prendre les autres variables ailleurs réintroduirait la fuite, et n'entraîner que depuis 2024 laisserait 11 mois |
 | En production, la prévision viendra de l'API `forecast`, avec le même modèle GFS | mêmes données à l'entraînement et en production |
 
-**Approximation assumée.** `previous_day1` a toujours 24 h d'échéance, alors que la vraie va de 12 à 36 h : un peu pessimiste pour la nuit de J+1, un peu optimiste pour le soir. Contrôle prévu : réentraîner avec `previous_day2` (48 h) et comparer. Si le score varie peu, l'approximation ne pèse pas.
+**Approximation assumée.** `previous_day1` a toujours 24 h d'échéance, alors que la vraie va de 12 à 36 h : un peu pessimiste pour la nuit de J+1, un peu optimiste pour le soir. Contrôle prévu : réentraîner avec `previous_day2` (48 h) et comparer. Si le score varie peu, l'approximation ne pèse pas. **Fait le 18/12/2026** : 2,059 % de MAPE de validation dans les deux cas ([résultats](resultats.md)).
 
 `historical_forecast` et `archive` restent dans silver : ils servent à l'analyse (par exemple mesurer l'erreur de la prévision météo les pires jours).
 
@@ -69,7 +69,7 @@
 | Test | 01/01/2026 → 17/12/2026 | **une seule évaluation, à la fin**, après réentraînement sur entraînement + validation |
 
 - **Jamais de découpage aléatoire** : deux heures voisines se ressemblent. Avec un découpage au hasard, le modèle verrait au test des heures presque identiques à celles de l'entraînement : fuite par autocorrélation.
-- **Risque identifié : 2022.** La consommation a baissé après 2022 (crise de l'énergie, sobriété) : moyenne **51 386 MW** en 2022, **49 722 MW** en 2023, puis stable entre 50 et 51 GW (50 792 MW en 2026). À vérifier en validation : entraîner avec et sans 2022, ou avec une variable « année ».
+- **Risque identifié : 2022.** La consommation a baissé après 2022 (crise de l'énergie, sobriété) : moyenne **51 386 MW** en 2022, **49 722 MW** en 2023, puis stable entre 50 et 51 GW (50 792 MW en 2026). À vérifier en validation : entraîner avec et sans 2022, ou avec une variable « année ». **Vérifié le 18/12/2026** : sans 2022, la validation se dégrade (2,12 % contre 2,00 %) ; on la garde.
 - Novembre et décembre 2026 reposent sur les données temps réel de RTE (moins fiables que le consolidé, D10). On l'indiquera avec les résultats.
 
 ## 5. Les modèles comparés
