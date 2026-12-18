@@ -12,7 +12,7 @@ calendar as (
         days.date_day,
         extract(year from days.date_day)::int as year,
         extract(month from days.date_day)::int as month,
-        extract(isodow from days.date_day)::int as day_of_week,  -- ✅ 1 = lundi ... 7 = dimanche
+        extract(isodow from days.date_day)::int as day_of_week,  -- 1 = lundi ... 7 = dimanche
         extract(isodow from days.date_day) in (6, 7) as is_weekend,
         holidays.holiday_date is not null as is_holiday,
         holidays.holiday_name

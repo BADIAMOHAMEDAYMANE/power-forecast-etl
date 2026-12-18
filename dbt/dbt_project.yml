@@ -41,5 +41,12 @@ seeds:
       +column_types:
         holiday_date: date
         holiday_name: text
+    dim_city:
+      +column_types:
+        city: text
+        latitude: double precision
+        longitude: double precision
+        weight: bigint
+
 flags:
   send_anonymous_usage_stats: false

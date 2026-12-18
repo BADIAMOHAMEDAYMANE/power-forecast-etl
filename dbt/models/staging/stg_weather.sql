@@ -7,4 +7,4 @@ select
     wind_speed_kmh,
     cloud_cover_pct
 from {{ source('silver', 'weather_hourly') }}
-where source = 'archive'
+where source = 'historical_forecast'
