@@ -39,6 +39,7 @@ x-airflow-common: &airflow-common
     - ./config:/opt/project/config:ro
     - ./data:/opt/project/data
     - ./dbt:/opt/project/dbt
+    - ./models:/opt/project/models:ro   # modèle exporté par make export-model (D24)
   depends_on: &airflow-depends-on
     postgres:
       condition: service_healthy

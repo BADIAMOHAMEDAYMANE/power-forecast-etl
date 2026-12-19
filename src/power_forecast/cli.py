@@ -6,6 +6,9 @@ Exemples :
     python -m power_forecast.cli transform-load --start 2025-01-01 --end 2025-01-31
     python -m power_forecast.cli train
     python -m power_forecast.cli evaluate
+    python -m power_forecast.cli export-model
+    python -m power_forecast.cli prepare-forecast --day 2026-12-20
+    python -m power_forecast.cli predict --day 2026-12-20
 """
 
 from __future__ import annotations
@@ -30,6 +33,13 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("train", help="entraîne sur 2022-2024, compare sur la validation 2025 (MLflow)")
     p = sub.add_parser("evaluate", help="évaluation finale sur le test 2026, une seule fois (D21)")
     p.add_argument("--force", action="store_true", help="réévaluer malgré une première évaluation")
+    sub.add_parser("export-model", help="exporte le modèle « champion » de MLflow vers models/")
+    for name, help_text in [
+        ("prepare-forecast", "données de la prévision : temps réel, météo prévue, silver"),
+        ("predict", "prévoit les 24 heures UTC d'un jour (défaut : demain)"),
+    ]:
+        p = sub.add_parser(name, help=help_text)
+        p.add_argument("--day", type=date.fromisoformat, default=None, help="jour prévu, en UTC")
 
     args = parser.parse_args(argv)
     if args.command == "train":
@@ -41,6 +51,19 @@ def main(argv: list[str] | None = None) -> None:
         from power_forecast.model import evaluate
 
         evaluate.main(force=args.force)
+        return
+    if args.command == "export-model":
+        from power_forecast.model import export
+
+        export.main()
+        return
+    if args.command == "prepare-forecast":
+        pipeline.prepare_forecast(args.day or pipeline.tomorrow_utc())
+        return
+    if args.command == "predict":
+        from power_forecast.model import predict  # LightGBM n'est chargé qu'à la prévision
+
+        predict.main(args.day)
         return
     if args.start > args.end:
         parser.error("--start doit être antérieur ou égal à --end")

@@ -6,8 +6,9 @@ models:
       Une ligne par cible (heure UTC de J+1), avec uniquement des variables connues à
       J 12:00 UTC (règle anti-fuite, D16). meta.role donne le rôle de chaque colonne :
       key, split, target, benchmark (référence à battre, jamais une variable), feature,
-      check (variable de contrôle, pour un essai). Les variables (feature) sont testées
-      non vides sur les cibles d'entraînement, de validation et de test.
+      check (variable de contrôle, pour un essai), audit (traçabilité, jamais une
+      variable). Les variables (feature) sont testées non vides sur les cibles
+      d'entraînement, de validation et de test.
     columns:
       - name: ts_utc
         description: Heure cible, en UTC.
@@ -98,6 +99,23 @@ models:
         config: {meta: {role: check}}
         data_tests:
           - not_null: *in_splits
+
+      - name: temperature_source
+        description: >
+          D'où vient temperature_c : previous_day1 (prévue la veille), ou forecast (dernière
+          prévision GFS) pour les heures que la prévision du jour doit prévoir (D23).
+          Toujours previous_day1 sur l'entraînement, la validation et le test.
+        config: {meta: {role: audit}}
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [previous_day1, forecast]
+          - accepted_values:
+              name: ml_features_weather_of_training_is_forecast_of_the_day_before
+              arguments:
+                values: [previous_day1]
+              config:
+                where: "split in ('train', 'validation', 'test')"
 
       - name: lag_48h_mw
         description: Consommation à t - 48 h.

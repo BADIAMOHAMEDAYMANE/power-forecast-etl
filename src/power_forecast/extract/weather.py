@@ -6,7 +6,8 @@ Quatre API, qui ne servent pas au même moment (voir docs/sources.md) :
                         l'observé), pour l'analyse ;
 - previous_runs       : valeur prévue 24 h et 48 h avant l'heure cible, modèle GFS, pour
                         ENTRAÎNER le modèle dans les mêmes conditions qu'en production (D15) ;
-- forecast            : prévision des prochains jours, pour PRÉDIRE demain.
+- forecast            : prévision d'aujourd'hui et de demain, modèle GFS, pour PRÉDIRE
+                        demain avec la même météo qu'à l'entraînement (D15, D23).
 
 Limites de l'offre gratuite : 600 appels/min, 5 000/heure, 10 000/jour, usage non commercial.
 Une requête d'un an pour 8 villes pèse environ 2,5 Mo et met 25 à 35 s à répondre.
@@ -28,9 +29,11 @@ URLS = {
     "forecast": "https://api.open-meteo.com/v1/forecast",
     "previous_runs": "https://previous-runs-api.open-meteo.com/v1/forecast",
 }
-# previous_runs : un seul modèle sur toute la période. Le choix automatique d'Open-Meteo
-# change de modèle au fil du temps, et GFS est le seul archivé depuis 2021 (D15).
-PREVIOUS_RUNS_MODEL = "gfs_global"
+# previous_runs (entraînement) et forecast (production) : un seul modèle, GFS. Le choix
+# automatique d'Open-Meteo change de modèle au fil du temps, et GFS est le seul archivé
+# depuis 2021 (D15) : le modèle doit voir en production la météo qu'il a apprise.
+GFS_MODEL = "gfs_global"
+GFS_SOURCES = {"previous_runs", "forecast"}
 # previous_runs : suffixe des variables dans l'API -> valeur de `source` dans silver.
 LEADS = {"previous_day1": "_previous_day1", "previous_day2": "_previous_day2"}
 HOURLY_VARS = ["temperature_2m", "shortwave_radiation", "wind_speed_10m", "cloud_cover"]
@@ -77,7 +80,7 @@ def fetch(cities: list[City], start: date, end: date, source: str) -> pd.DataFra
     """Télécharge la météo horaire de toutes les villes en UN appel.
 
     Toujours en UTC (timezone=GMT). Pour `forecast`, `start` et `end` sont ignorés :
-    on demande les 2 prochains jours (forecast_days=2).
+    on demande aujourd'hui et demain, de 00:00 à 23:00 UTC (forecast_days=2).
     Sortie au format long : ts_utc, city, source + les colonnes de RENAME
     (pour `previous_runs`, source vaut `previous_day1` ou `previous_day2`).
     """
@@ -89,8 +92,9 @@ def fetch(cities: list[City], start: date, end: date, source: str) -> pd.DataFra
         "hourly": ",".join(HOURLY_VARS),
         "timezone": "GMT",
     }
+    if source in GFS_SOURCES:
+        params["models"] = GFS_MODEL
     if source == "previous_runs":
-        params["models"] = PREVIOUS_RUNS_MODEL
         params["hourly"] = ",".join(f"{v}{sfx}" for sfx in LEADS.values() for v in HOURLY_VARS)
     if source == "forecast":
         params["forecast_days"] = 2

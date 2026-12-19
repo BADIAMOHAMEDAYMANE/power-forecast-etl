@@ -106,7 +106,7 @@ Pourquoi un seul modèle plutôt que 24 : environ 25 500 heures d'entraînement 
 1. **Pipeline :** nouvelle source météo `previous_runs` (GFS, `previous_day1` et `previous_day2`), en bronze et silver, puis rechargement de 2022 à 2026.
 2. **dbt :** modèle `ml_features`, une ligne par cible, uniquement avec les variables autorisées de la section 2.
 3. **Tests :** vérifier sur quelques cibles que chaque retard pointe bien sur la bonne heure (`t - 48 h`, `t - 168 h`) et qu'aucune variable ne dépasse J 10:00 UTC.
-4. **Production :** une prévision émise chaque jour à 12:00 UTC (temps réel RTE à jour + prévision GFS), enregistrée pour être comparée au réel le lendemain.
+4. **Production :** une prévision émise chaque jour à 12:00 UTC (temps réel RTE à jour + prévision GFS), enregistrée pour être comparée au réel le lendemain. **Fait le 19/12/2026** (D23, D24) : DAG `power_forecast_predict`, table `ml.predictions`.
 
 ## Annexe : reproduire les mesures
 

@@ -101,14 +101,16 @@ def extract_definitive(start: date, end: date, bronze_dir: Path, force: bool = F
     return written
 
 
-def extract_realtime(bronze_dir: Path, run_date: date) -> Path:
-    """Écrit un instantané : bronze/eco2mix/realtime/AAAA-MM-JJ.parquet.
+def extract_realtime(bronze_dir: Path, run_date: date, label: str = "") -> Path:
+    """Écrit un instantané : bronze/eco2mix/realtime/AAAA-MM-JJ[_label].parquet.
 
     Un fichier par exécution : on garde l'historique des instantanés (couche bronze en
-    ajout seul). Relancer le même jour remplace l'instantané du jour.
+    ajout seul). Relancer le même jour remplace l'instantané du jour. `label` distingue
+    l'instantané de la prévision de midi de celui du matin : les deux sont gardés, et
+    l'ordre alphabétique reste l'ordre chronologique (« 2026-12-19 » < « 2026-12-19_prevision »).
     """
     out_dir = bronze_dir / "eco2mix" / "realtime"
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"{run_date}.parquet"
+    path = out_dir / f"{run_date}{'_' + label if label else ''}.parquet"
     write_atomic(fetch_realtime(), path)
     return path

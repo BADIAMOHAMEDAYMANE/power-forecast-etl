@@ -16,7 +16,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Modélisation (semaine 3) : hors de l'image Airflow, qui ne fait que l'ETL pour l'instant.
+# Modélisation : entraînement, évaluation et suivi (MLflow), sur la machine de développement.
+# L'image Airflow n'installe que LightGBM, pour la prévision quotidienne (D24).
 ml = ["lightgbm>=4.6", "mlflow>=3.0"]
 
 [tool.pytest.ini_options]

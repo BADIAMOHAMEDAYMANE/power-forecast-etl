@@ -2,7 +2,7 @@
 
 > Un pipeline de données quotidien qui croise la consommation électrique nationale (RTE) et la météo de 8 grandes villes, nettoie les pièges du changement d'heure, alimente un entrepôt PostgreSQL modélisé avec dbt, puis prévoit la consommation heure par heure du lendemain.
 
-🚧 **Projet en cours.** Le pipeline, l'entrepôt de données, l'orchestration quotidienne et la table des variables du modèle (testée contre les fuites) sont terminés et tournent. Le modèle est entraîné, validé sur 2025 et évalué une seule fois sur 2026. La prévision quotidienne et le tableau de bord sont en cours.
+🚧 **Projet en cours.** Le pipeline, l'entrepôt de données, l'orchestration quotidienne et la table des variables du modèle (testée contre les fuites) sont terminés et tournent. Le modèle est entraîné, validé sur 2025, évalué une seule fois sur 2026, et prévoit chaque jour le lendemain. Le tableau de bord est en cours.
 
 <!-- GIF du tableau de bord ici (tableau de bord en cours) -->
 
@@ -23,8 +23,10 @@ flowchart LR
     D --> E[dbt<br/>schéma en étoile<br/>+ 45 tests]
     E --> F[(Gold<br/>faits, dimensions,<br/>variables du modèle)]
     F --> G[LightGBM + MLflow : suivi, registre]
-    F -.-> H[Tableau de bord Streamlit<br/>en cours]
-    O{{Airflow 3<br/>chaque jour à 06:00 UTC}} -.-> B & C & E
+    G -- modèle exporté --> P[(Prévisions de J+1<br/>ml.predictions)]
+    F --> P
+    P -.-> H[Tableau de bord Streamlit<br/>en cours]
+    O{{Airflow 3<br/>06:00 UTC : données<br/>12:00 UTC : prévision}} -.-> B & C & E & P
 ```
 
 **Architecture médaillon** : le bronze garde la réponse brute des API, le silver contient les données nettoyées (une ligne par heure, en UTC), le gold les tables prêtes pour l'analyse et le modèle. Si le nettoyage a un bug, on rejoue depuis le bronze sans réinterroger les API.
@@ -56,7 +58,7 @@ Autres traitements :
 
 | Où | Quoi |
 |---|---|
-| `pytest` (33 tests unitaires + 3 d'intégration PostgreSQL) | chaque règle de nettoyage, les réessais HTTP, l'upsert et sa règle de priorité, les métriques, et le **contrat des variables** : le code d'entraînement refuse toute colonne que dbt ne déclare pas comme variable, dont la prévision RTE |
+| `pytest` (46 tests unitaires + 4 d'intégration PostgreSQL) | chaque règle de nettoyage, les réessais HTTP, l'upsert et sa règle de priorité, les métriques, et le **contrat des variables** : le code d'entraînement refuse toute colonne que dbt ne déclare pas comme variable, dont la prévision RTE |
 | `dbt build` (45 tests) | clés uniques et non nulles ; **aucune heure manquante** ; consommation entre 25 000 et 100 000 MW (réel : 29 916 à 90 252 MW) ; **moins de 0,1 % d'heures imputées** ; température nationale présente sur toutes les heures couvertes par la météo, sauf un trou documenté de l'archive météo ; 11 jours fériés par an |
 | tests anti-fuite (dbt, sur `ml_features`) | réponses connues écrites à la main pour 15 heures à prévoir (bornes du découpage, changements d'heure) ; recalcul de **toutes** les heures avec l'historique masqué après J 10:00 UTC. Vérifiés en introduisant 4 erreurs exprès : toutes attrapées |
 | fraîcheur des sources (dbt) | alerte si silver n'a pas été rechargé depuis 26 h, erreur après 50 h |
@@ -85,6 +87,13 @@ Le DAG `power_forecast_daily` tourne chaque jour à 06:00 UTC, bien avant la pr�
 3. `dbt_build` → gold, avec ses tests : si un test échoue, l'exécution est rouge.
 
 Chaque exécution retraite les **120 derniers jours**, parce que RTE publie ses données consolidées avec jusqu'à 3 mois de retard. Chaque tâche a 3 réessais espacés de 10 min (les API publiques ont des lenteurs passagères), et une seule exécution tourne à la fois.
+
+Le DAG `power_forecast_predict` tourne chaque jour à **12:00 UTC** et prévoit les 24 heures UTC du lendemain :
+
+1. `extract_realtime` et `extract_weather_forecast` en parallèle. La première **échoue tant que la consommation de 10:00 UTC n'est pas publiée**, et Airflow réessaie toutes les 10 min, jusqu'à 6 fois. La seconde prend la prévision GFS d'aujourd'hui et de demain, le même modèle météo qu'à l'entraînement ;
+2. `transform_load` → silver, sur les 9 jours utiles aux variables ;
+3. `dbt_features` → `ml_features` et ses tests. Les variables de demain sont calculées par **le même SQL qu'à l'entraînement** ;
+4. `predict` → `ml.predictions`. Le modèle est un fichier exporté du registre MLflow (l'image a LightGBM, pas MLflow), et il refuse de prévoir si une variable manque.
 
 Airflow ne contient aucune logique : chaque tâche appelle une fonction du package `power_forecast`, testé sans Airflow. Airflow 3.4.1 tourne en LocalExecutor, et sa base de métadonnées est une base séparée sur le même serveur PostgreSQL.
 
@@ -129,24 +138,27 @@ brew install libomp        # macOS seulement : OpenMP, nécessaire à LightGBM
 make train                 # entraîne sur 2022-2024, compare sur 2025 (environ 2 min)
 make evaluate              # évaluation finale sur 2026, une seule fois (environ 2 min)
 make mlflow-ui              # suivi des essais : http://localhost:5001
+make export-model           # modèle « champion » du registre MLflow -> models/champion/
+make predict                # prévision de demain, après 11:30 UTC (ou DAY=AAAA-MM-JJ)
 ```
 
 Orchestration quotidienne :
 ```bash
 make airflow-up             # construit l'image et démarre Airflow (premier lancement : quelques minutes)
-make dag-check              # le DAG est chargé, sans erreur d'import
-make dag-trigger            # lance une exécution
+make dag-check              # les deux DAG sont chargés, sans erreur d'import
+make dag-trigger            # lance une exécution du DAG du matin
 ```
 Interface : http://localhost:8081, avec le compte `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` de `.env`.
 
 ## Organisation du dépôt
 
 ```
-src/power_forecast/   package Python : extract/ (API), transform/ (nettoyage), load/ (upsert), model/ (variables, métriques, entraînement, évaluation finale), pipeline.py, cli.py
+src/power_forecast/   package Python : extract/ (API), transform/ (nettoyage), load/ (upsert), model/ (variables, métriques, entraînement, évaluation finale, export, prévision), pipeline.py, cli.py
 tests/                tests pytest (unitaires, et intégration PostgreSQL marquée « db »)
 dbt/                  modèles SQL staging, marts et ml (variables du modèle), seeds (villes, jours fériés), tests de qualité et anti-fuite
-dags/                 DAG Airflow (orchestration seulement)
-sql/                  schéma silver, créé au premier démarrage de PostgreSQL
+dags/                 DAG Airflow : données à 06:00 UTC, prévision à 12:00 UTC (orchestration seulement)
+sql/                  schéma silver et table des prévisions, créés au premier démarrage de PostgreSQL
+models/               modèle exporté pour la production (hors Git, recréé par make export-model)
 config/cities.yaml    villes météo et poids de population
 docs/                 cadrage du modèle, résultats, décisions techniques, sources de données
 ```
@@ -155,7 +167,8 @@ docs/                 cadrage du modèle, résultats, décisions techniques, sou
 
 - La température nationale repose sur 8 grandes aires urbaines (environ 24 millions d'habitants) : la Bretagne, le Massif central et le pourtour méditerranéen hors Marseille sont peu représentés.
 - Les données consolidées de RTE arrivent jusqu'à 3 mois après coup : les derniers mois reposent sur le temps réel, moins fiable, jusqu'à leur remplacement automatique.
-- Airflow tourne sur une seule machine (LocalExecutor) : suffisant pour 4 tâches par jour, pas pour des centaines.
+- Airflow tourne sur une seule machine (LocalExecutor) : suffisant pour 9 tâches par jour, pas pour des centaines.
+- Si l'ordinateur est éteint à 12:00 UTC, la prévision du jour n'est pas faite : le DAG ne rattrape pas une prévision passée, qui n'aurait plus de sens.
 - *Le reste viendra avec le modèle : ce qu'il ne sait pas faire, et ce que j'améliorerais.*
 
 ## Stack

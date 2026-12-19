@@ -6,6 +6,9 @@ data/
 logs/
 dbt/target/
 dbt/logs/
+mlruns/
+mlflow.db
+models/
 **/__pycache__
 .pytest_cache/
 .ruff_cache/

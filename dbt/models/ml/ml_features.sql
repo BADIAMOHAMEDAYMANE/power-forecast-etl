@@ -6,9 +6,10 @@
 -- Règle anti-fuite (D16) : les 24 heures UTC de J+1 sont prévues à J 12:00 UTC. Une
 -- variable n'est autorisée que si elle est connue à ce moment :
 --   - le calendrier de la cible, connu à l'avance ;
---   - la température de la cible prévue la veille (previous_day1, D15). Seule variable
---     météo : l'archive GFS n'a le rayonnement, le vent et les nuages prévus la veille
---     qu'à partir du 19/01/2024 (D18) ;
+--   - la température de la cible prévue la veille (previous_day1, D15) ; pour la prévision
+--     du jour, la dernière prévision GFS, qui est la seule disponible à midi (D23). Seule
+--     variable météo : l'archive GFS n'a le rayonnement, le vent et les nuages prévus la
+--     veille qu'à partir du 19/01/2024 (D18) ;
 --   - la consommation publiée jusqu'à J 10:00 UTC : retards de 48 h et de 168 h, dernière
 --     valeur connue, moyenne de J-1.
 -- Interdites : la consommation à t - 24 h (connue pour une partie des cibles seulement) et
@@ -97,6 +98,8 @@ select
     t.temperature_mean_24h_c,
     -- Contrôle de l'échéance (cadrage, section 3) : remplace temperature_c le temps d'un essai.
     t.temperature_d2_c,
+    -- Traçabilité : previous_day1, ou forecast pour les lignes à prévoir (jamais une variable).
+    t.temperature_source,
 
     -- Variables : consommation publiée à J 10:00 UTC
     lag_48h.consumption_mw as lag_48h_mw,

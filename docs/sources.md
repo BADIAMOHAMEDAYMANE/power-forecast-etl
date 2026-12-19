@@ -53,6 +53,7 @@ GET https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-nati
 6. **Les types diffèrent d'un jeu à l'autre.** Par exemple, `gaz_cogen` est du texte dans le jeu définitif et un entier dans le temps réel. Ne te fie pas à l'inférence de schéma : sélectionne explicitement les colonnes et force leurs types.
 7. **Les natures suivent l'heure de Paris, les fichiers suivent l'UTC.** Le fichier de décembre 2025 (mois UTC) contient le 31/12 de 23:00 à 23:45 UTC, soit le 1er janvier 2026 à Paris, encore « consolidé ». Ce mois n'est donc pas entièrement définitif, et le pipeline le retélécharge comme ceux de 2026.
 8. **La mesure temps réel est plus basse que la consolidée.** Sur les mêmes quarts d'heure (septembre-octobre 2026, seule période présente dans les deux jeux), la consommation consolidée dépasse la temps réel de **+784 MW** en moyenne : +2 400 MW à 13 h, +1 160 MW à minuit, légèrement moins vers 7 h et 19 h (heure de Paris). La prévision J-1 de RTE est **identique** dans les deux jeux, et elle vise la mesure temps réel : comparée à la consolidée, elle paraît trop basse d'environ 1 GW. → toujours comparer une prévision RTE à la même mesure ([résultats](resultats.md), D22).
+9. **RTE prévoit par jour de Paris.** Sa prévision J-1 couvre le jour local, de 00:00 à 23:45 à Paris, soit de 23:00 UTC la veille à 22:45 UTC. Pour un jour UTC, l'heure 23:00 UTC appartient donc au jour de Paris suivant : à midi, RTE n'a publié au mieux que 23 heures sur 24 de notre jour cible.
 
 ## 2. Open-Meteo (météo horaire)
 
@@ -68,7 +69,7 @@ GET https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-nati
 |---|---|---|
 | `archive` | `https://archive-api.open-meteo.com/v1/archive` | météo « observée » (réanalyse), pour l'analyse |
 | `historical_forecast` | `https://historical-forecast-api.open-meteo.com/v1/forecast` | premières heures de chaque prévision, assemblées (presque de l'observé), disponibles au moins depuis le 01/03/2021 (testé) : prévu pour l'entraînement, remplacé par `previous_runs` (D15) |
-| `forecast` | `https://api.open-meteo.com/v1/forecast` | prévision à 2 jours (`forecast_days=2`) : **pour prédire demain** |
+| `forecast` | `https://api.open-meteo.com/v1/forecast` | prévision d'aujourd'hui et de demain (`forecast_days=2`, 48 heures UTC), **modèle GFS imposé** comme pour l'entraînement (`models=gfs_global`, vérifié le 19/12/2026 : mêmes noms de variables, aucune valeur vide) : **pour prédire demain** (D23) |
 | `previous_runs` | `https://previous-runs-api.open-meteo.com/v1/forecast` | valeur prévue 24 h (`_previous_day1`) ou 48 h (`_previous_day2`) avant l'heure cible ; modèle GFS (`models=gfs_global`) archivé depuis 2021, trou du 30/12/2023 00:00 au 19/01/2024 11:00 UTC (492 heures) ; **avant le 19/01/2024 12:00 UTC, seule la température est archivée** (rayonnement, vent et nuages vides, vérifié à la source) ; 8 villes et 8 variables sur un an : 3,7 Mo, environ 20 s : **pour entraîner le modèle** (D15, depuis le 18/12/2026) |
 
 Pourquoi ne pas entraîner sur l'archive ? En production, le modèle ne connaîtra que la **prévision** météo de demain, jamais la météo réelle. L'entraîner sur la météo réelle le rendrait trop optimiste : c'est une fuite d'information. Garde l'archive pour mesurer l'écart.

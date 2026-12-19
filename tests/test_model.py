@@ -88,7 +88,9 @@ def test_reference_model_uses_exactly_the_feature_columns_of_dbt():
     assert set(FEATURES) == {col for col, role in roles.items() if role == "feature"}
 
 
-@pytest.mark.parametrize("forbidden", [BENCHMARK, TARGET, "split", "colonne_inconnue"])
+@pytest.mark.parametrize(
+    "forbidden", [BENCHMARK, TARGET, "split", "temperature_source", "colonne_inconnue"]
+)
 def test_forbidden_columns_are_refused(forbidden):
     with pytest.raises(ValueError, match=forbidden):
         check_features([*FEATURES, forbidden])

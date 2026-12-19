@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pandas as pd
 import pytest
 import requests
 
 from power_forecast.config import City
 from power_forecast.extract import common
-from power_forecast.extract.weather import OUTPUT_COLUMNS, _to_long
+from power_forecast.extract import weather as weather_module
+from power_forecast.extract.weather import GFS_MODEL, OUTPUT_COLUMNS, _to_long
 
 
 class FakeResponse:
@@ -128,3 +131,28 @@ def test_previous_runs_gives_one_row_per_lead():
     day2 = out[out["source"] == "previous_day2"]
     assert day1["temperature_c"].tolist() == [1.0, 2.0]
     assert day2["temperature_c"].iloc[0] == 10.0 and pd.isna(day2["temperature_c"].iloc[1])
+
+
+@pytest.mark.parametrize(
+    ("source", "model"),
+    [("previous_runs", GFS_MODEL), ("forecast", GFS_MODEL), ("archive", None)],
+)
+def test_training_and_production_weather_use_the_same_gfs_model(monkeypatch, source, model):
+    """D15 : le modèle apprend sur GFS prévu la veille, il doit prévoir avec GFS aussi."""
+    sent = {}
+
+    class Response:
+        def json(self):
+            hourly = {"time": ["2026-12-20T00:00"]}
+            for v in ("temperature_2m", "shortwave_radiation", "wind_speed_10m", "cloud_cover"):
+                for suffix in ("", "_previous_day1", "_previous_day2"):
+                    hourly[f"{v}{suffix}"] = [1.0]
+            return {"hourly": hourly}
+
+    def fake_get(url, params, timeout, backoff_s):
+        sent.update(params)
+        return Response()
+
+    monkeypatch.setattr(weather_module, "get_with_retry", fake_get)
+    weather_module.fetch([PARIS], date(2026, 12, 19), date(2026, 12, 19), source)
+    assert sent.get("models") == model

@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pandas as pd
 
@@ -20,9 +20,39 @@ from power_forecast.transform.clean import clean_consumption
 LOOKBACK_DAYS = 120
 
 
+# Prévision quotidienne (D16, D23) : à J 12:00 UTC, les 24 heures UTC de J+1. Il faut 7 jours
+# d'historique (retard de 168 h) ; on recharge 8 jours, plus J et J+1.
+FORECAST_HISTORY_DAYS = 8
+
+
 def daily_window(run_day: date, lookback_days: int = LOOKBACK_DAYS) -> tuple[date, date]:
     """Période [start, end] traitée par l'exécution quotidienne du jour `run_day`."""
     return run_day - timedelta(days=lookback_days), run_day
+
+
+def tomorrow_utc() -> date:
+    """Jour prévu par défaut : demain, en UTC (à Paris, après minuit, « demain » serait J+2)."""
+    return datetime.now(UTC).date() + timedelta(days=1)
+
+
+def forecast_window(target_day: date) -> tuple[date, date]:
+    """Période [start, end] rechargée avant de prévoir `target_day` (J+1)."""
+    return target_day - timedelta(days=FORECAST_HISTORY_DAYS + 1), target_day
+
+
+def consumption_cutoff(target_day: date) -> pd.Timestamp:
+    """Dernier quart d'heure qui doit être publié pour prévoir `target_day` : J 10:45 UTC.
+
+    La variable la plus récente est la consommation de l'heure J 10:00 (D16), moyenne de
+    ses quatre quarts d'heure : 10:00, 10:15, 10:30 et 10:45.
+    """
+    return pd.Timestamp(target_day, tz="UTC") - pd.Timedelta(hours=13, minutes=15)
+
+
+def last_published(raw: pd.DataFrame) -> pd.Timestamp | None:
+    """Dernier quart d'heure dont la consommation figure dans un instantané temps réel."""
+    known = raw.loc[raw["consommation"].notna(), "date_heure"]
+    return known.max() if len(known) else None
 
 
 def _between(df: pd.DataFrame, col: str, start: date, end: date) -> pd.DataFrame:
@@ -76,6 +106,27 @@ def extract_eco2mix(start: date, end: date) -> None:
     print(f"éCO2mix temps réel : instantané {realtime.name}")
 
 
+def extract_realtime_for_forecast(target_day: date) -> None:
+    """Instantané temps réel pour prévoir `target_day` ; échoue si c'est trop tôt.
+
+    Si la consommation de J 10:00 UTC n'est pas encore publiée, la prévision manquerait
+    sa variable la plus importante : on s'arrête, et Airflow réessaie 10 minutes plus tard.
+    """
+    path = eco2mix.extract_realtime(BRONZE_DIR, run_date=date.today(), label="prevision")
+    snapshot = pd.read_parquet(path, columns=["date_heure", "consommation", "prevision_j1"])
+    last, needed = last_published(snapshot), consumption_cutoff(target_day)
+    if last is None or last < needed:
+        seen = "rien" if last is None else f"{last:%d/%m %H:%M} UTC"
+        raise RuntimeError(
+            f"Trop tôt pour prévoir le {target_day:%d/%m/%Y} : consommation publiée jusqu'à "
+            f"{seen}, il faut {needed:%d/%m %H:%M} UTC (D16). Réessayer après 11:30 UTC."
+        )
+    tomorrow = _between(snapshot, "date_heure", target_day, target_day)
+    rte = "déjà publiée" if tomorrow["prevision_j1"].notna().any() else "pas encore publiée"
+    print(f"éCO2mix temps réel : instantané {path.name}, consommation jusqu'à {last:%d/%m %H:%M}")
+    print(f"Prévision J-1 de RTE pour le {target_day:%d/%m} : {rte}")
+
+
 def extract_weather(start: date, end: date, weather_source: str) -> None:
     """Bronze météo : villes de config/cities.yaml, source `weather_source`."""
     written = open_meteo.extract_weather(load_cities(), start, end, weather_source, BRONZE_DIR)
@@ -123,3 +174,11 @@ def transform_load(start: date, end: date, weather_source: str) -> None:
 def run(start: date, end: date, weather_source: str) -> None:
     extract(start, end, weather_source)
     transform_load(start, end, weather_source)
+
+
+def prepare_forecast(target_day: date) -> None:
+    """Données de la prévision de `target_day`, à la suite (CLI) : instantané temps réel,
+    météo prévue (GFS), puis silver. Airflow lance les deux extractions en parallèle."""
+    extract_realtime_for_forecast(target_day)
+    extract_weather(*forecast_window(target_day), "forecast")
+    transform_load(*forecast_window(target_day), "forecast")

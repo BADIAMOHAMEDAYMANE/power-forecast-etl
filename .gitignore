@@ -21,6 +21,7 @@ dbt/dbt_packages/
 logs/
 mlruns/
 mlflow.db
+models/
 
 # Système
 .DS_Store
