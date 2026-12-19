@@ -5,6 +5,7 @@ Exemples :
     python -m power_forecast.cli extract --start 2025-01-01 --end 2025-01-31
     python -m power_forecast.cli transform-load --start 2025-01-01 --end 2025-01-31
     python -m power_forecast.cli train
+    python -m power_forecast.cli evaluate
 """
 
 from __future__ import annotations
@@ -27,12 +28,19 @@ def main(argv: list[str] | None = None) -> None:
         # Par défaut, la météo d'entraînement : la prévision émise la veille (D15).
         p.add_argument("--weather-source", choices=WEATHER_SOURCES, default="previous_runs")
     sub.add_parser("train", help="entraîne sur 2022-2024, compare sur la validation 2025 (MLflow)")
+    p = sub.add_parser("evaluate", help="évaluation finale sur le test 2026, une seule fois (D21)")
+    p.add_argument("--force", action="store_true", help="réévaluer malgré une première évaluation")
 
     args = parser.parse_args(argv)
     if args.command == "train":
         from power_forecast.model import train  # LightGBM et MLflow ne sont chargés qu'ici
 
         train.main()
+        return
+    if args.command == "evaluate":
+        from power_forecast.model import evaluate
+
+        evaluate.main(force=args.force)
         return
     if args.start > args.end:
         parser.error("--start doit être antérieur ou égal à --end")

@@ -1,6 +1,96 @@
 # Résultats
 
-Protocole : [cadrage](cadrage.md). Chaque chiffre vient d'un run MLflow (`make train`, puis `make mlflow-ui`, expérience `prevision_j1`).
+Protocole : [cadrage](cadrage.md). Chaque chiffre vient d'un run MLflow (`make train` pour la validation, `make evaluate` pour le test, puis `make mlflow-ui`, expérience `prevision_j1`).
+
+## Test 2026 (19/12/2026)
+
+Évaluation **unique**, avec un protocole fixé avant d'ouvrir le test (D21). Le nombre d'arbres vient de l'arrêt anticipé en validation (6 408). Le modèle est réentraîné sur 2022-2025 (34 364 heures), puis scoré sur les **8 423 heures** du 01/01 au 17/12/2026, les mêmes pour les trois modèles. La seule heure exclue est l'heure perdue du passage à l'heure d'hiver (25/10/2026).
+
+| Modèle | MAPE | MAE (MW) |
+|---|---|---|
+| Naïf : même heure, J-7 | 6,41 % | 3 391 |
+| Prévision J-1 de RTE | 2,76 % | 1 388 |
+| **LightGBM** | **1,95 %** | **1 020** |
+
+- **Critère fixé avant le test : battre le naïf chaque mois. Tenu, 12 mois sur 12.**
+- Validation 2,00 %, test 1,95 % : le choix du nombre d'arbres en validation n'a pas rendu le modèle trop optimiste.
+- Le modèle enregistré (`prevision_j1_lightgbm`, alias `champion`) redonne exactement ces prévisions une fois rechargé.
+
+### Battre RTE ? Pas sur la même mesure
+
+Sur le tableau ci-dessus, LightGBM bat RTE. Mais ce n'est pas une comparaison équitable. **RTE prévoit la consommation telle qu'il la mesure en temps réel.** La consommation *consolidée*, publiée des semaines plus tard, est plus haute : **+784 MW en moyenne**, mesuré sur les mêmes quarts d'heure de septembre-octobre 2026. L'écart atteint +2 400 MW à 13 h et +1 160 MW à minuit. C'est exactement le profil du « biais » de RTE trouvé en validation ([sources](sources.md), piège 8). La cible du test est consolidée jusqu'au 31 octobre, puis temps réel :
+
+| Mesure de la cible | Période | Heures | LightGBM | RTE | Biais LightGBM | Biais RTE |
+|---|---|---|---|---|---|---|
+| consolidée | 01/01 → 31/10 | 7 294 | **1,87 %** | 2,96 % | −319 MW | −1 153 MW |
+| temps réel | 31/10 → 17/12 | 1 129 | 2,47 % | **1,44 %** | +108 MW | +204 MW |
+
+- Face à la consolidée, RTE paraît trop bas de 1,15 GW. Face à la mesure qu'il vise, son biais tombe à +0,2 GW.
+- LightGBM, qui se recale sur la dernière consommation connue, a peu de biais sur les deux mesures.
+- **Sur la même mesure, RTE fait mieux : 1,44 % contre 2,47 %.** Ces deux mois d'hiver sont aussi ceux où RTE était le plus fort en validation, donc l'écart mélange deux effets. Mais l'avantage apparent de LightGBM vient surtout de la mesure, pas du modèle.
+
+**Conclusion : LightGBM divise l'erreur du naïf par plus de trois, mais il ne bat pas RTE.** RTE dispose d'une meilleure météo et de bien plus de données. Désormais, les prévisions RTE sont comparées à la même mesure (D22).
+
+### Mois par mois (MAPE, %)
+
+| | jan | fév | mar | avr | mai | juin | juil | août | sep | oct | nov* | déc* |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Naïf | 10,17 | 8,64 | 6,72 | 9,71 | 5,38 | 5,35 | 5,15 | 3,48 | 2,08 | 4,52 | 8,76 | 7,83 |
+| RTE | **2,08** | 2,62 | 3,08 | 3,62 | 3,98 | 3,67 | 3,06 | 2,91 | 2,43 | 2,17 | **1,32** | **1,64** |
+| LightGBM | 2,55 | **1,95** | **2,76** | **1,92** | **1,94** | **1,71** | **1,71** | **1,49** | **1,13** | **1,55** | 2,35 | 2,69 |
+
+\* cible temps réel, jusqu'au 17/12. RTE gagne en janvier, mois d'hiver (comme en validation), puis en novembre et en décembre, où il est enfin jugé sur sa mesure.
+
+### Par type de jour et par heure (MAPE, %)
+
+| | ouvré | week-end | férié | pont |
+|---|---|---|---|---|
+| Heures | 5 761 | 2 351 | 239 | 72 |
+| Naïf | 6,09 | 6,49 | 13,05 | 7,05 |
+| RTE | 2,61 | 3,06 | **3,43** | 2,39 |
+| LightGBM | **1,86** | **1,98** | 3,90 | **1,71** |
+
+- **Les jours fériés sont le point faible.** Il y en a 10 en 2026. LightGBM fait mieux que RTE sur 6, aussi bien le 1er janvier, et moins bien sur 3 : les deux fériés tombés un week-end (15/08 et 01/11, sous-estimés) et le 11/11, un mercredi (surestimé de 5,8 GW). `is_holiday` ne pèse que 0,6 % du gain : avec une quarantaine de fériés dans l'entraînement, le modèle apprend mal leur effet, qui dépend du jour de la semaine.
+- Par heure, LightGBM reste entre 1,8 et 2,4 %. RTE fait mieux à 4 h-5 h, 7 h-8 h, 19 h et 22 h-23 h ; les heures de 5 h à 8 h et 19 h sont celles où l'écart entre les deux mesures est faible ou négatif.
+- **Importance des variables (gain)** : dernière consommation connue 46 %, consommation à t - 168 h 19 %, à t - 48 h 17 %, température moyenne sur 24 h 7,0 %, heure 3,9 %, jour de la semaine 2,9 %, température de l'heure 1,5 %.
+
+### Les 10 pires jours et leurs causes
+
+MAE journalière de LightGBM (cadrage, section 6). Le biais vaut prévu − réel. L'erreur météo vaut la température prévue la veille − la température proche de l'observé (`historical_forecast`) : un nombre positif signifie une prévision trop douce. Sur toute l'année, cette erreur moyenne vaut +0,07 °C par jour (écart-type 0,76 °C) ; elle ne dépasse 2 °C que 4 jours.
+
+| Jour | Type | LightGBM (MW) | RTE (MW) | Biais | Erreur météo | Cause probable |
+|---|---|---|---|---|---|---|
+| mer 11/11 | férié | 5 841 | 740 | +5 841 | −0,4 °C | férié en semaine : le modèle n'applique qu'une partie de la baisse |
+| dim 15/03 | week-end | 4 411 | 2 324 | −4 411 | +0,6 °C | nuit et matin plus froids que prévu (+1,5 °C) ; RTE se trompe aussi |
+| lun 14/12 | ouvré | 3 896 | 914 | +3 896 | −1,4 °C | prévision trop froide, jusqu'à −2 °C le soir |
+| jeu 08/01 | ouvré | 3 714 | 1 792 | +3 714 | −0,9 °C | fin de la vague de froid : le modèle reste accroché à la dernière consommation connue (88 GW, deux jours après le record du 6 janvier) |
+| lun 07/12 | ouvré | 3 491 | 2 790 | −3 480 | **+2,7 °C** | prévision trop douce, un des 4 jours au-delà de 2 °C ; RTE se trompe aussi |
+| mar 20/01 | ouvré | 3 208 | 1 596 | −3 208 | +1,6 °C | prévision trop douce |
+| mar 08/12 | ouvré | 3 196 | 1 397 | −3 190 | **+2,8 °C** | même épisode que le 07/12 |
+| mer 21/01 | ouvré | 3 093 | 1 537 | −3 093 | +0,3 °C | non expliquée : la consommation reste au niveau de la semaine précédente, et le naïf fait mieux |
+| jeu 22/01 | ouvré | 3 030 | 1 290 | −3 030 | −0,1 °C | idem |
+| dim 01/11 | férié | 2 820 | 581 | −2 555 | +1,2 °C | férié un dimanche : le modèle cumule la baisse du dimanche et celle du férié |
+
+En résumé :
+- **la météo prévue** explique 4 à 5 jours ;
+- **les jours fériés** en expliquent 2 ;
+- **l'inertie après une vague de froid** en explique 1 ;
+- **2 restent sans explication.**
+
+Fichier complet : `erreurs_par_jour.csv`, dans le run `test_lightgbm`.
+
+### Pistes, à valider sur une nouvelle période
+
+Le test est maintenant ouvert : l'utiliser pour améliorer le modèle reviendrait à choisir le modèle sur le test. Ces pistes devront donc être jugées sur des données nouvelles (2027) :
+- distinguer un férié en semaine d'un férié le week-end, ou donner un effet propre à chaque férié ;
+- réduire l'erreur météo, la première cause des grosses erreurs : moyenne de plusieurs modèles, plus de villes ;
+- suivre en production le biais selon la nature de la mesure (D22).
+
+### Limites
+
+- L'heure de publication de la prévision RTE n'est toujours pas mesurée (cadrage, section 5). Si RTE la publie après 12:00 UTC, il dispose de plus d'information que nous.
+- L'erreur météo est mesurée avec `historical_forecast`, faute d'avoir chargé `archive`. C'est une série proche de l'observé, mais calculée avec d'autres modèles que GFS.
+- La vue « selon la mesure de la cible » a été ajoutée **après** la première ouverture du test, pour l'analyse. Elle ne change ni le modèle ni ses scores.
 
 ## Validation 2025 (18/12/2026)
 
@@ -51,9 +141,6 @@ Avant de croire à ce résultat, nous avons cherché une erreur de notre côté.
 - **Pas de décalage horaire.** Décaler la prévision RTE d'une heure fait monter son erreur : 3,21 % avec une heure de plus, 5,20 % avec une heure de moins, contre 2,81 % sans décalage.
 - **Un biais systématique.** Sur nos données, la prévision J-1 de RTE est en dessous de la consommation publiée : −574 MW en moyenne en 2022, puis **environ −1 000 MW chaque année depuis 2023**. Le biais atteint −2 100 MW à minuit et entre 13 h et 16 h (heure de Paris). C'est à ces heures que RTE fait 4 à 4,5 % d'erreur.
 - Aux heures où RTE n'a presque pas de biais (5 h, 8 h-9 h, 22 h-23 h), **RTE fait mieux que LightGBM**. Notre avantage vient surtout de ce biais, que LightGBM corrige en partant de la dernière consommation connue.
-- **La cause du biais n'est pas établie** : différence de périmètre entre la consommation publiée et la prévision, ou effet d'usages récents (autoconsommation solaire, recharge, heures creuses). À documenter avant de conclure.
+- **Cause trouvée le 19/12/2026 : ce n'est pas un biais de RTE.** RTE prévoit la consommation temps réel, alors que la validation le juge sur la consommation définitive, plus haute. Voir « Battre RTE ? Pas sur la même mesure » dans la partie test.
 
-### Ce que ces chiffres ne disent pas encore
-
-- C'est la **validation** : elle a servi à choisir les variables et le nombre d'arbres. Le chiffre qui compte est celui du **test 2026**, calculé une seule fois, à la fin, après réentraînement sur 2022-2025.
-- L'heure de publication de la prévision RTE n'est pas mesurée (cadrage, section 5).
+C'est la **validation** : elle a servi à choisir les variables et le nombre d'arbres. Le chiffre qui compte est celui du test 2026, plus haut.

@@ -82,7 +82,9 @@
 
 Pourquoi un seul modèle plutôt que 24 : environ 25 500 heures d'entraînement au total, soit à peine 1 060 par heure si on faisait un modèle par heure.
 
-**Équité de la comparaison avec RTE.** Si RTE publie sa prévision après 12:00 UTC, elle utilise plus d'information que nous. **À mesurer** grâce au DAG : son instantané temps réel de 06:00 UTC dira si la prévision de J+1 existe déjà le matin de J.
+**Équité de la comparaison avec RTE.** Si RTE publie sa prévision après 12:00 UTC, elle utilise plus d'information que nous. **À mesurer** grâce au DAG : son instantané temps réel de 06:00 UTC dira si la prévision de J+1 existe déjà le matin de J. *Toujours pas mesuré au 19/12/2026 : aucun instantané n'a encore été pris le matin.*
+
+**Mesuré le 19/12/2026 : la mesure compte autant que l'heure.** RTE prévoit la consommation **temps réel** ; la consolidée, publiée plus tard, est plus haute de 784 MW en moyenne. Juger RTE sur la consolidée lui ajoute une erreur qui n'est pas la sienne (D22, [résultats](resultats.md)).
 
 ## 6. L'évaluation
 
@@ -92,6 +94,12 @@ Pourquoi un seul modèle plutôt que 24 : environ 25 500 heures d'entraînement 
 - **Analyse d'erreurs :** les 10 pires jours de 2026 (MAE journalière) et leur cause : jour férié, pont, vague de froid, erreur de la prévision météo (mesurable en comparant à `archive`).
 - **Critères fixés avant de voir les résultats :** LightGBM doit battre le naïf **chaque mois** de 2026 ; l'écart avec RTE est mesuré et expliqué, sans objectif chiffré.
 - **Suivi :** chaque essai dans MLflow (variables utilisées, réglages, métriques de validation).
+
+**Fait le 19/12/2026** ([résultats](resultats.md)) :
+- test 2026 : LightGBM 1,95 %, RTE 2,76 %, naïf 6,41 % ;
+- critère tenu : le naïf est battu 12 mois sur 12 ;
+- sur la même mesure (temps réel, novembre-décembre), RTE fait mieux : 1,44 % contre 2,47 % ;
+- l'erreur météo des pires jours est mesurée avec `historical_forecast` au lieu d'`archive`, qui n'a pas été chargée.
 
 ## 7. Ce que ça implique pour la suite
 

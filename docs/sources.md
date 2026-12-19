@@ -52,6 +52,7 @@ GET https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-nati
 5. **Unités.** MW = une puissance, pas une énergie. La moyenne de deux demi-heures donne la puissance moyenne de l'heure ; leur somme n'a pas de sens.
 6. **Les types diffèrent d'un jeu à l'autre.** Par exemple, `gaz_cogen` est du texte dans le jeu définitif et un entier dans le temps réel. Ne te fie pas à l'inférence de schéma : sélectionne explicitement les colonnes et force leurs types.
 7. **Les natures suivent l'heure de Paris, les fichiers suivent l'UTC.** Le fichier de décembre 2025 (mois UTC) contient le 31/12 de 23:00 à 23:45 UTC, soit le 1er janvier 2026 à Paris, encore « consolidé ». Ce mois n'est donc pas entièrement définitif, et le pipeline le retélécharge comme ceux de 2026.
+8. **La mesure temps réel est plus basse que la consolidée.** Sur les mêmes quarts d'heure (septembre-octobre 2026, seule période présente dans les deux jeux), la consommation consolidée dépasse la temps réel de **+784 MW** en moyenne : +2 400 MW à 13 h, +1 160 MW à minuit, légèrement moins vers 7 h et 19 h (heure de Paris). La prévision J-1 de RTE est **identique** dans les deux jeux, et elle vise la mesure temps réel : comparée à la consolidée, elle paraît trop basse d'environ 1 GW. → toujours comparer une prévision RTE à la même mesure ([résultats](resultats.md), D22).
 
 ## 2. Open-Meteo (météo horaire)
 

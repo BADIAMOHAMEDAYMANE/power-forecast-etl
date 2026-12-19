@@ -2,9 +2,9 @@
 
 > Un pipeline de données quotidien qui croise la consommation électrique nationale (RTE) et la météo de 8 grandes villes, nettoie les pièges du changement d'heure, alimente un entrepôt PostgreSQL modélisé avec dbt, puis prévoit la consommation heure par heure du lendemain.
 
-🚧 **Projet en cours.** Le pipeline, l'entrepôt de données, l'orchestration quotidienne et la table des variables du modèle (testée contre les fuites) sont terminés et tournent. Le modèle est entraîné et validé sur 2025 ; l'évaluation finale sur 2026 et le tableau de bord sont en cours : les sections marquées `<à mesurer>` seront remplies avec des résultats réels.
+🚧 **Projet en cours.** Le pipeline, l'entrepôt de données, l'orchestration quotidienne et la table des variables du modèle (testée contre les fuites) sont terminés et tournent. Le modèle est entraîné, validé sur 2025 et évalué une seule fois sur 2026. La prévision quotidienne et le tableau de bord sont en cours.
 
-<!-- GIF du tableau de bord ici (modèle et tableau de bord en cours) -->
+<!-- GIF du tableau de bord ici (tableau de bord en cours) -->
 
 ## Le problème
 
@@ -22,7 +22,7 @@ flowchart LR
     C --> D[(Silver<br/>PostgreSQL)]
     D --> E[dbt<br/>schéma en étoile<br/>+ 45 tests]
     E --> F[(Gold<br/>faits, dimensions,<br/>variables du modèle)]
-    F --> G[LightGBM + MLflow]
+    F --> G[LightGBM + MLflow : suivi, registre]
     F -.-> H[Tableau de bord Streamlit<br/>en cours]
     O{{Airflow 3<br/>chaque jour à 06:00 UTC}} -.-> B & C & E
 ```
@@ -56,7 +56,7 @@ Autres traitements :
 
 | Où | Quoi |
 |---|---|
-| `pytest` (31 tests unitaires + 3 d'intégration PostgreSQL) | chaque règle de nettoyage, les réessais HTTP, l'upsert et sa règle de priorité, les métriques, et le **contrat des variables** : le code d'entraînement refuse toute colonne que dbt ne déclare pas comme variable, dont la prévision RTE |
+| `pytest` (33 tests unitaires + 3 d'intégration PostgreSQL) | chaque règle de nettoyage, les réessais HTTP, l'upsert et sa règle de priorité, les métriques, et le **contrat des variables** : le code d'entraînement refuse toute colonne que dbt ne déclare pas comme variable, dont la prévision RTE |
 | `dbt build` (45 tests) | clés uniques et non nulles ; **aucune heure manquante** ; consommation entre 25 000 et 100 000 MW (réel : 29 916 à 90 252 MW) ; **moins de 0,1 % d'heures imputées** ; température nationale présente sur toutes les heures couvertes par la météo, sauf un trou documenté de l'archive météo ; 11 jours fériés par an |
 | tests anti-fuite (dbt, sur `ml_features`) | réponses connues écrites à la main pour 15 heures à prévoir (bornes du découpage, changements d'heure) ; recalcul de **toutes** les heures avec l'historique masqué après J 10:00 UTC. Vérifiés en introduisant 4 erreurs exprès : toutes attrapées |
 | fraîcheur des sources (dbt) | alerte si silver n'a pas été rechargé depuis 26 h, erreur après 50 h |
@@ -92,19 +92,24 @@ Airflow ne contient aucune logique : chaque tâche appelle une fonction du packa
 
 La tâche, la règle anti-fuite et le protocole d'évaluation ont été fixés avant tout code de modélisation : [docs/cadrage.md](docs/cadrage.md). Les variables du modèle sont construites en SQL, dans `ml_features` : une ligne par heure à prévoir, avec uniquement ce qui est connu à J 12:00 UTC (calendrier, température prévue la veille, consommation jusqu'à J 10:00 UTC).
 
-**Validation 2025** (a servi à choisir les variables et le nombre d'arbres) : LightGBM **2,00 %** de MAPE, RTE 2,81 %, naïf 6,43 %. LightGBM bat RTE 10 mois sur 12, mais pas en janvier ni en février ; son avantage vient surtout d'un biais systématique de la prévision RTE sur nos données (environ −1 000 MW depuis 2023). Détails, essais et vérifications : [docs/resultats.md](docs/resultats.md).
+Le modèle a été choisi sur la validation 2025 : LightGBM y fait 2,00 % de MAPE. Il a ensuite été réentraîné sur 2022-2025, puis évalué **une seule fois** sur le test, du 01/01 au 17/12/2026. Ces données n'avaient servi ni à l'entraînement ni au réglage ; le code refuse une seconde évaluation.
 
-Période de test : 01/01/2026 → 17/12/2026 (jamais vue pendant l'entraînement ni le réglage).
-
-| Modèle | MAPE | MAE (MW) |
+| Modèle (test 2026, 8 423 heures) | MAPE | MAE (MW) |
 |---|---|---|
-| Naïf : même heure, J-7 | `<à mesurer>` | `<à mesurer>` |
-| Prévision J-1 publiée par RTE | `<à mesurer>` | `<à mesurer>` |
-| LightGBM (ce projet) | `<à mesurer>` | `<à mesurer>` |
+| Naïf : même heure, J-7 | 6,41 % | 3 391 |
+| Prévision J-1 publiée par RTE | 2,76 % | 1 388 |
+| **LightGBM (ce projet)** | **1,95 %** | **1 020** |
+
+**Ce tableau ne veut pas dire que le modèle bat RTE.** La prévision de RTE paraissait systématiquement trop basse d'environ 1 GW. En cherchant pourquoi, j'ai mesuré que RTE prévoit la consommation **temps réel**, alors que la consommation **consolidée**, publiée plus tard et utilisée ici comme vérité, est plus haute de 784 MW en moyenne, avec exactement le même profil horaire. Sur les heures où la vérité est la mesure temps réel (fin octobre → décembre), RTE fait **1,44 %** contre 2,47 % pour LightGBM. Le modèle divise l'erreur du naïf par plus de trois et bat le naïf chaque mois, le critère fixé avant le test ; RTE reste meilleur.
 
 ## Analyse d'erreurs
 
-*En cours : les pires jours de la période de test et leurs causes (jours fériés, ponts, vagues de froid, erreurs de prévision météo).*
+Les 10 pires jours de 2026 ont des causes identifiables :
+- la **prévision météo** de la veille (jusqu'à 2,8 °C trop douce les 7 et 8 décembre) ;
+- les **jours fériés hors du lundi-vendredi habituel** : le 11/11, un mercredi, est surestimé de 5,8 GW ; le 01/11, un dimanche, est sous-estimé, car le modèle cumule la baisse du dimanche et celle du férié ;
+- l'**inertie** à la fin de la vague de froid de janvier.
+
+Deux jours restent inexpliqués. Détails, tableaux par mois, par heure et par type de jour, et vérifications : [docs/resultats.md](docs/resultats.md).
 
 ## Lancer le projet
 
@@ -121,7 +126,8 @@ make test                   # tests unitaires
 make backfill               # historique depuis 2022 (premier lancement : plusieurs minutes)
 make dbt-build              # couche gold : modèles + tests de qualité
 brew install libomp        # macOS seulement : OpenMP, nécessaire à LightGBM
-make train                 # entraîne sur 2022-2024, compare sur 2025 (environ 1 min)
+make train                 # entraîne sur 2022-2024, compare sur 2025 (environ 2 min)
+make evaluate              # évaluation finale sur 2026, une seule fois (environ 2 min)
 make mlflow-ui              # suivi des essais : http://localhost:5001
 ```
 
@@ -136,7 +142,7 @@ Interface : http://localhost:8081, avec le compte `AIRFLOW_ADMIN_USER` / `AIRFLO
 ## Organisation du dépôt
 
 ```
-src/power_forecast/   package Python : extract/ (API), transform/ (nettoyage), load/ (upsert), model/ (variables, métriques, entraînement), pipeline.py, cli.py
+src/power_forecast/   package Python : extract/ (API), transform/ (nettoyage), load/ (upsert), model/ (variables, métriques, entraînement, évaluation finale), pipeline.py, cli.py
 tests/                tests pytest (unitaires, et intégration PostgreSQL marquée « db »)
 dbt/                  modèles SQL staging, marts et ml (variables du modèle), seeds (villes, jours fériés), tests de qualité et anti-fuite
 dags/                 DAG Airflow (orchestration seulement)
