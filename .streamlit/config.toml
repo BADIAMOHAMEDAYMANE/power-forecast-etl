@@ -1,0 +1,9 @@
+# Configuration du tableau de bord (lue depuis la racine du dépôt).
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[server]
+runOnSave = true

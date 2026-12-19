@@ -2,9 +2,9 @@
 
 > Un pipeline de données quotidien qui croise la consommation électrique nationale (RTE) et la météo de 8 grandes villes, nettoie les pièges du changement d'heure, alimente un entrepôt PostgreSQL modélisé avec dbt, puis prévoit la consommation heure par heure du lendemain.
 
-🚧 **Projet en cours.** Le pipeline, l'entrepôt de données, l'orchestration quotidienne et la table des variables du modèle (testée contre les fuites) sont terminés et tournent. Le modèle est entraîné, validé sur 2025, évalué une seule fois sur 2026, et prévoit chaque jour le lendemain. Le tableau de bord est en cours.
+🚧 **Projet en cours.** Le pipeline, l'entrepôt de données, l'orchestration quotidienne et la table des variables du modèle (testée contre les fuites) sont terminés et tournent. Le modèle est entraîné, validé sur 2025, évalué une seule fois sur 2026, et prévoit chaque jour le lendemain ; un tableau de bord montre le tout. Restent l'intégration continue et la mise en forme finale.
 
-<!-- GIF du tableau de bord ici (tableau de bord en cours) -->
+<!-- GIF du tableau de bord ici (à enregistrer) -->
 
 ## Le problème
 
@@ -25,7 +25,8 @@ flowchart LR
     F --> G[LightGBM + MLflow : suivi, registre]
     G -- modèle exporté --> P[(Prévisions de J+1<br/>ml.predictions)]
     F --> P
-    P -.-> H[Tableau de bord Streamlit<br/>en cours]
+    P --> H[Tableau de bord<br/>Streamlit]
+    F --> H
     O{{Airflow 3<br/>06:00 UTC : données<br/>12:00 UTC : prévision}} -.-> B & C & E & P
 ```
 
@@ -58,7 +59,7 @@ Autres traitements :
 
 | Où | Quoi |
 |---|---|
-| `pytest` (46 tests unitaires + 4 d'intégration PostgreSQL) | chaque règle de nettoyage, les réessais HTTP, l'upsert et sa règle de priorité, les métriques, et le **contrat des variables** : le code d'entraînement refuse toute colonne que dbt ne déclare pas comme variable, dont la prévision RTE |
+| `pytest` (53 tests unitaires + 4 d'intégration PostgreSQL) | chaque règle de nettoyage, les réessais HTTP, l'upsert et sa règle de priorité, les métriques, et le **contrat des variables** : le code d'entraînement refuse toute colonne que dbt ne déclare pas comme variable, dont la prévision RTE |
 | `dbt build` (45 tests) | clés uniques et non nulles ; **aucune heure manquante** ; consommation entre 25 000 et 100 000 MW (réel : 29 916 à 90 252 MW) ; **moins de 0,1 % d'heures imputées** ; température nationale présente sur toutes les heures couvertes par la météo, sauf un trou documenté de l'archive météo ; 11 jours fériés par an |
 | tests anti-fuite (dbt, sur `ml_features`) | réponses connues écrites à la main pour 15 heures à prévoir (bornes du découpage, changements d'heure) ; recalcul de **toutes** les heures avec l'historique masqué après J 10:00 UTC. Vérifiés en introduisant 4 erreurs exprès : toutes attrapées |
 | fraîcheur des sources (dbt) | alerte si silver n'a pas été rechargé depuis 26 h, erreur après 50 h |
@@ -140,6 +141,7 @@ make evaluate              # évaluation finale sur 2026, une seule fois (enviro
 make mlflow-ui              # suivi des essais : http://localhost:5001
 make export-model           # modèle « champion » du registre MLflow -> models/champion/
 make predict                # prévision de demain, après 11:30 UTC (ou DAY=AAAA-MM-JJ)
+make dashboard              # tableau de bord : http://localhost:8501
 ```
 
 Orchestration quotidienne :
@@ -148,7 +150,7 @@ make airflow-up             # construit l'image et démarre Airflow (premier lan
 make dag-check              # les deux DAG sont chargés, sans erreur d'import
 make dag-trigger            # lance une exécution du DAG du matin
 ```
-Interface : http://localhost:8081, avec le compte `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` de `.env`.
+Interface : http://localhost:8081, avec le compte `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` de `.env`. `make airflow-up` démarre aussi le tableau de bord dans son propre conteneur : http://localhost:8501.
 
 ## Organisation du dépôt
 
@@ -157,6 +159,7 @@ src/power_forecast/   package Python : extract/ (API), transform/ (nettoyage), l
 tests/                tests pytest (unitaires, et intégration PostgreSQL marquée « db »)
 dbt/                  modèles SQL staging, marts et ml (variables du modèle), seeds (villes, jours fériés), tests de qualité et anti-fuite
 dags/                 DAG Airflow : données à 06:00 UTC, prévision à 12:00 UTC (orchestration seulement)
+dashboard/            tableau de bord Streamlit : prévisions, modèle, qualité des données (lecture seule)
 sql/                  schéma silver et table des prévisions, créés au premier démarrage de PostgreSQL
 models/               modèle exporté pour la production (hors Git, recréé par make export-model)
 config/cities.yaml    villes météo et poids de population
@@ -173,9 +176,9 @@ docs/                 cadrage du modèle, résultats, décisions techniques, sou
 
 ## Stack
 
-**En place :** Python 3.12 · pandas · PostgreSQL 17 · dbt 1.12 · Apache Airflow 3.4 · Docker Compose · LightGBM 4.7 · MLflow 3.18 · pytest · ruff
+**En place :** Python 3.12 · pandas · PostgreSQL 17 · dbt 1.12 · Apache Airflow 3.4 · Docker Compose · LightGBM 4.7 · MLflow 3.18 · Streamlit 1.68 · Altair · pytest · ruff
 
-**En cours :** Streamlit · GitHub Actions
+**En cours :** GitHub Actions
 
 ## Mentions
 

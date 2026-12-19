@@ -1,6 +1,7 @@
 # PostgreSQL (données du projet + base de métadonnées d'Airflow) et Airflow 3.
 #   make db-up      : PostgreSQL seul (semaine 1, tests, dbt en local)
-#   make airflow-up : tout, interface Airflow sur http://localhost:8081
+#   make airflow-up : tout, interface Airflow sur http://localhost:8081,
+#                     tableau de bord sur http://localhost:8501
 #
 # Airflow est une version simplifiée du docker-compose officiel d'Airflow 3.4.1
 # (https://airflow.apache.org/docs/apache-airflow/3.4.1/docker-compose.yaml) :
@@ -141,6 +142,27 @@ services:
       <<: *airflow-depends-on
       airflow-init:
         condition: service_completed_successfully
+
+  # Tableau de bord Streamlit (D25) : http://localhost:8501. Il lit la base (gold et
+  # ml.predictions), le modèle exporté et le résultat du dernier dbt build ; en lecture seule.
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    image: power-forecast-dashboard:1.0
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    volumes:
+      - ./src:/opt/project/src:ro             # le code à jour, sans reconstruire l'image
+      - ./dashboard:/opt/project/dashboard:ro
+      - ./models:/opt/project/models:ro
+      - ./dbt/target:/opt/project/dbt/target:ro
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   pgdata:

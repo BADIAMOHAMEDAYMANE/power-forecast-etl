@@ -19,6 +19,8 @@ dependencies = [
 # Modélisation : entraînement, évaluation et suivi (MLflow), sur la machine de développement.
 # L'image Airflow n'installe que LightGBM, pour la prévision quotidienne (D24).
 ml = ["lightgbm>=4.6", "mlflow>=3.0"]
+# Tableau de bord : il lit la base et le modèle exporté, sans LightGBM ni MLflow (D25).
+dashboard = ["streamlit>=1.50"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

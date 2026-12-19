@@ -12,3 +12,4 @@ dbt-postgres==1.11.0
 holidays==0.111
 lightgbm==4.7.0
 mlflow==3.18.2
+streamlit==1.68.0

@@ -5,6 +5,10 @@ donc un fichier : le modèle au format texte de LightGBM (model.txt), et ses mé
 (meta.json : nom, version, run, variables attendues). Mettre un autre modèle en
 production = déplacer l'alias « champion » dans MLflow, puis réexporter.
 
+L'export copie aussi les résultats du test de ce modèle, tels qu'enregistrés lors de
+l'évaluation unique (D21) : le tableau de bord les affiche sans jamais recalculer le
+modèle sur le test (D25).
+
     python -m power_forecast.cli export-model      (ou make export-model)
 """
 
@@ -22,6 +26,9 @@ from mlflow import MlflowClient
 from power_forecast.model.evaluate import ALIAS, REGISTERED_MODEL
 from power_forecast.model.predict import MODEL_DIR, check_meta
 from power_forecast.model.train import TRACKING_URI
+
+# Artefacts du run d'évaluation copiés à côté du modèle, pour le tableau de bord.
+TEST_ARTIFACTS = ["predictions_test.csv", "scores_par_nature.csv", "erreurs_par_jour.csv"]
 
 
 def main(alias: str = ALIAS, model_dir: Path = MODEL_DIR) -> dict:
@@ -44,6 +51,11 @@ def main(alias: str = ALIAS, model_dir: Path = MODEL_DIR) -> dict:
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
     booster.save_model(str(tmp / "model.txt"))
+    for name in TEST_ARTIFACTS:
+        mlflow.artifacts.download_artifacts(
+            run_id=version.run_id, artifact_path=name, dst_path=str(tmp)
+        )
+    meta["test_artifacts"] = TEST_ARTIFACTS
     (tmp / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), "utf-8")
     shutil.rmtree(model_dir, ignore_errors=True)
     tmp.rename(model_dir)

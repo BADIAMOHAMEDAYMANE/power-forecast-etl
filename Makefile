@@ -1,6 +1,7 @@
 # Raccourcis. Les commandes Python supposent que l'environnement du projet est activé.
 .PHONY: db-up db-down db-shell db-migrate test test-all lint backfill dbt-debug dbt-build \
-	airflow-up airflow-down dag-check dag-trigger train evaluate mlflow-ui export-model predict
+	airflow-up airflow-down dag-check dag-trigger train evaluate mlflow-ui export-model predict \
+	dashboard
 
 db-up:        ## Démarre PostgreSQL (Docker)
 	docker compose up -d postgres
@@ -23,7 +24,7 @@ test-all:     ## Tous les tests, y compris l'intégration PostgreSQL
 	pytest
 
 lint:
-	ruff check src tests scripts dags && ruff format --check src tests scripts dags
+	ruff check src tests scripts dags dashboard && ruff format --check src tests scripts dags dashboard
 
 backfill:     ## Charge l'historique depuis START (défaut 2022-01-01)
 	python -m power_forecast.cli run --start $${START:-2022-01-01}
@@ -34,7 +35,7 @@ dbt-debug:    ## Vérifie que dbt se connecte à PostgreSQL
 dbt-build:    ## Construit et teste la couche gold
 	cd dbt && dotenv -f ../.env run -- dbt build
 
-airflow-up:   ## Construit l'image et démarre Airflow : http://localhost:8081
+airflow-up:   ## Construit les images, démarre Airflow (http://localhost:8081) et le tableau de bord (8501)
 	docker compose up -d --build
 
 airflow-down: ## Arrête Airflow (PostgreSQL continue de tourner)
@@ -60,6 +61,9 @@ predict:      ## Prévision de demain, après 11:30 UTC (ou DAY=AAAA-MM-JJ) : do
 	python -m power_forecast.cli prepare-forecast $(if $(DAY),--day $(DAY))
 	cd dbt && dotenv -f ../.env run -- dbt build --select +ml_features
 	python -m power_forecast.cli predict $(if $(DAY),--day $(DAY))
+
+dashboard:    ## Tableau de bord en local : http://localhost:8501 (dans Docker : make airflow-up)
+	streamlit run dashboard/app.py --server.port 8501
 
 mlflow-ui:    ## Interface MLflow : http://localhost:5001 (le port 5000 est souvent pris sur macOS)
 	mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001
