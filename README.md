@@ -1,8 +1,10 @@
 # Prévision de la consommation électrique française : pipeline ETL et modèle J+1
 
+[![CI](https://github.com/BADIAMOHAMEDAYMANE/power-forecast-etl/actions/workflows/ci.yml/badge.svg)](https://github.com/BADIAMOHAMEDAYMANE/power-forecast-etl/actions/workflows/ci.yml)
+
 > Un pipeline de données quotidien qui croise la consommation électrique nationale (RTE) et la météo de 8 grandes villes, nettoie les pièges du changement d'heure, alimente un entrepôt PostgreSQL modélisé avec dbt, puis prévoit la consommation heure par heure du lendemain.
 
-🚧 **Projet en cours.** Le pipeline, l'entrepôt de données, l'orchestration quotidienne et la table des variables du modèle (testée contre les fuites) sont terminés et tournent. Le modèle est entraîné, validé sur 2025, évalué une seule fois sur 2026, et prévoit chaque jour le lendemain ; un tableau de bord montre le tout. Restent l'intégration continue et la mise en forme finale.
+🚧 **Projet en cours.** Le pipeline, l'entrepôt de données, l'orchestration quotidienne et la table des variables du modèle (testée contre les fuites) sont terminés et tournent. Le modèle est entraîné, validé sur 2025, évalué une seule fois sur 2026, et prévoit chaque jour le lendemain ; un tableau de bord montre le tout. Reste la mise en forme finale.
 
 <!-- GIF du tableau de bord ici (à enregistrer) -->
 
@@ -59,7 +61,7 @@ Autres traitements :
 
 | Où | Quoi |
 |---|---|
-| `pytest` (53 tests unitaires + 4 d'intégration PostgreSQL) | chaque règle de nettoyage, les réessais HTTP, l'upsert et sa règle de priorité, les métriques, et le **contrat des variables** : le code d'entraînement refuse toute colonne que dbt ne déclare pas comme variable, dont la prévision RTE |
+| `pytest` (54 tests unitaires + 4 d'intégration PostgreSQL) | chaque règle de nettoyage, les réessais HTTP, l'upsert et sa règle de priorité, les métriques, et le **contrat des variables** : le code d'entraînement refuse toute colonne que dbt ne déclare pas comme variable, dont la prévision RTE |
 | `dbt build` (45 tests) | clés uniques et non nulles ; **aucune heure manquante** ; consommation entre 25 000 et 100 000 MW (réel : 29 916 à 90 252 MW) ; **moins de 0,1 % d'heures imputées** ; température nationale présente sur toutes les heures couvertes par la météo, sauf un trou documenté de l'archive météo ; 11 jours fériés par an |
 | tests anti-fuite (dbt, sur `ml_features`) | réponses connues écrites à la main pour 15 heures à prévoir (bornes du découpage, changements d'heure) ; recalcul de **toutes** les heures avec l'historique masqué après J 10:00 UTC. Vérifiés en introduisant 4 erreurs exprès : toutes attrapées |
 | fraîcheur des sources (dbt) | alerte si silver n'a pas été rechargé depuis 26 h, erreur après 50 h |
@@ -163,6 +165,7 @@ dashboard/            tableau de bord Streamlit : prévisions, modèle, qualité
 sql/                  schéma silver et table des prévisions, créés au premier démarrage de PostgreSQL
 models/               modèle exporté pour la production (hors Git, recréé par make export-model)
 config/cities.yaml    villes météo et poids de population
+.github/workflows/    intégration continue : lint, tests unitaires, PostgreSQL, modèles dbt
 docs/                 cadrage du modèle, résultats, décisions techniques, sources de données
 ```
 
@@ -171,14 +174,12 @@ docs/                 cadrage du modèle, résultats, décisions techniques, sou
 - La température nationale repose sur 8 grandes aires urbaines (environ 24 millions d'habitants) : la Bretagne, le Massif central et le pourtour méditerranéen hors Marseille sont peu représentés.
 - Les données consolidées de RTE arrivent jusqu'à 3 mois après coup : les derniers mois reposent sur le temps réel, moins fiable, jusqu'à leur remplacement automatique.
 - Airflow tourne sur une seule machine (LocalExecutor) : suffisant pour 9 tâches par jour, pas pour des centaines.
-- Si l'ordinateur est éteint à 12:00 UTC, la prévision du jour n'est pas faite : le DAG ne rattrape pas une prévision passée, qui n'aurait plus de sens.
+- Si l'ordinateur est éteint à 12:00 UTC, la prévision du jour n'est pas faite : le DAG ne rattrape pas une prévision passée, qui n'aurait plus de sens. Après un arrêt de plusieurs jours, `make dag-trigger` recharge les données manquantes. Une prévision calculée après coup reste possible (`make predict DAY=...`), mais le tableau de bord l'étiquette « en retard ».
 - *Le reste viendra avec le modèle : ce qu'il ne sait pas faire, et ce que j'améliorerais.*
 
 ## Stack
 
-**En place :** Python 3.12 · pandas · PostgreSQL 17 · dbt 1.12 · Apache Airflow 3.4 · Docker Compose · LightGBM 4.7 · MLflow 3.18 · Streamlit 1.68 · Altair · pytest · ruff
-
-**En cours :** GitHub Actions
+**En place :** Python 3.12 · pandas · PostgreSQL 17 · dbt 1.12 · Apache Airflow 3.4 · Docker Compose · LightGBM 4.7 · MLflow 3.18 · Streamlit 1.68 · Altair · pytest · ruff · GitHub Actions
 
 ## Mentions
 

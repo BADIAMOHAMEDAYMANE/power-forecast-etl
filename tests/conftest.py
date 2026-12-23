@@ -11,12 +11,23 @@ ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / ".env")
 
 
+def _unavailable(reason: str) -> None:
+    """Sans base de test : test sauté sur ta machine, mais ÉCHEC en intégration continue.
+
+    GitHub Actions définit CI=true. Y sauter ces tests donnerait un faux vert : la CI
+    annoncerait un succès sans avoir rien vérifié.
+    """
+    if os.getenv("CI"):
+        pytest.fail(reason, pytrace=False)
+    pytest.skip(reason)
+
+
 @pytest.fixture(scope="session")
 def engine():
-    """Moteur SQLAlchemy sur la base de TEST (jamais la vraie). Test sauté si indisponible."""
+    """Moteur SQLAlchemy sur la base de TEST (jamais la vraie)."""
     url = os.getenv("TEST_DATABASE_URL")
     if not url:
-        pytest.skip("TEST_DATABASE_URL non défini (voir .env.example)")
+        _unavailable("TEST_DATABASE_URL non défini (voir .env.example)")
     eng = create_engine(url, future=True)
     try:
         with eng.begin() as conn:
@@ -24,7 +35,7 @@ def engine():
             for script in sorted((ROOT / "sql").glob("0*.sql"))[1:]:
                 conn.execute(text(script.read_text()))
     except Exception as exc:  # base éteinte, mauvais mot de passe...
-        pytest.skip(f"PostgreSQL de test injoignable : {exc}")
+        _unavailable(f"PostgreSQL de test injoignable : {exc}")
     yield eng
     eng.dispose()
 

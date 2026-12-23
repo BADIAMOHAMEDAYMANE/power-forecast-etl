@@ -1,0 +1,87 @@
+# Intégration continue (D26) : à chaque push sur main et à chaque pull request.
+# Les commandes sont celles du Makefile : ce qui passe ici passe en local, et inversement.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:   # bouton « Run workflow » sur GitHub
+
+permissions:
+  contents: read   # la CI lit le code, elle n'écrit jamais dans le dépôt
+
+concurrency:   # un nouveau push annule la vérification du précédent, devenue inutile
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unitaires:
+    name: Lint et tests unitaires
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      # Ni LightGBM, ni MLflow, ni Streamlit : les tests unitaires s'en passent, et cette
+      # installation légère le prouve à chaque fois. requirements.txt fixe les versions
+      # (pip refuse les extras comme psycopg[binary] dans des contraintes : on les retire).
+      - name: Installer le package, pytest et ruff
+        run: |
+          sed 's/\[.*\]//' requirements.txt > /tmp/constraints.txt
+          pip install -e . pytest ruff -c /tmp/constraints.txt
+      - name: Style (ruff)
+        run: make lint
+      - name: Tests unitaires
+        run: make test
+
+  integration:
+    name: PostgreSQL et dbt
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:   # base jetable, détruite avec la machine : ce mot de passe ne protège rien
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: power_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci -d power_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://ci:ci@localhost:5432/power_test
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ci
+      POSTGRES_PASSWORD: ci
+      POSTGRES_DB: power_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Installer le package, pytest et dbt
+        run: |
+          sed 's/\[.*\]//' requirements.txt > /tmp/constraints.txt
+          pip install -e . pytest dbt-core dbt-postgres -c /tmp/constraints.txt
+      # Applique aussi le schéma et les migrations de sql/ : dbt en a besoin juste après.
+      - name: Tests d'intégration (schéma, upsert, prévisions)
+        run: pytest -m db
+      # Les tables silver sont vides ici : dbt run crée quand même chaque modèle dans
+      # PostgreSQL, ce qui attrape une erreur SQL ou une colonne disparue. Seul le
+      # calendrier a de vraies données (les seeds), donc ses tests ont un sens. Les autres
+      # tests de données tournent chaque jour dans Airflow, sur les vraies données.
+      - name: Modèles dbt et tests du calendrier
+        working-directory: dbt
+        run: |
+          dbt seed --profiles-dir .
+          dbt run --profiles-dir .
+          dbt test --select dim_date --profiles-dir .
