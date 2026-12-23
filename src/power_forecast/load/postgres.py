@@ -12,7 +12,8 @@ from power_forecast.config import database_url
 
 
 def get_engine(test: bool = False) -> Engine:
-    return create_engine(database_url(test=test), future=True)
+    # pool_pre_ping : une connexion coupée (base redémarrée) est remplacée sans erreur.
+    return create_engine(database_url(test=test), future=True, pool_pre_ping=True)
 
 
 def upsert(

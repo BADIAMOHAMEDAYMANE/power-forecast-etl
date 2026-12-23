@@ -67,7 +67,11 @@ def check_ready(rows: pd.DataFrame, target_day: date, features: list[str] = FEAT
     if empty:
         problems.append(f"variables vides (nombre d'heures) : {empty}")
     if problems:
-        raise ValueError(f"Prévision du {target_day:%d/%m/%Y} impossible : " + " ; ".join(problems))
+        raise ValueError(
+            f"Prévision du {target_day:%d/%m/%Y} impossible : {' ; '.join(problems)}. "
+            "Après un arrêt de plusieurs jours, recharger d'abord les données : DAG "
+            "power_forecast_daily (make dag-trigger), puis relancer la prévision."
+        )
 
 
 def predict_values(booster, rows: pd.DataFrame, features: list[str] = FEATURES) -> np.ndarray:

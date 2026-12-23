@@ -25,6 +25,9 @@ PARIS = "Europe/Paris"
 NATURES = {1: "temps réel", 2: "consolidée", 3: "définitive"}  # transform.clean.NATURE_PRIORITY
 # Nom affiché de chaque prévision -> colonne du tableau horaire
 FORECASTS = {"LightGBM": "lightgbm_mw", "RTE": "rte_mw", "Naïf J-7": "naif_mw"}
+# Au-delà de ce délai après J 12:00 UTC, une prévision est « en retard » : elle a profité
+# d'une météo plus récente. Le DAG réessaie jusqu'à 13:00 UTC, il reste donc à l'heure.
+ON_TIME = pd.Timedelta(hours=2)
 TEST_COLUMNS = {"pred_lightgbm": "lightgbm_mw", "pred_rte": "rte_mw", "pred_naif_j-7": "naif_mw"}
 
 
@@ -160,6 +163,11 @@ def load_dbt_results(path: Path = DBT_RESULTS) -> tuple[pd.Timestamp | None, pd.
 # --- calculs -------------------------------------------------------------------------
 
 
+def is_late(live: pd.DataFrame) -> pd.Series:
+    """Vrai si la prévision a été calculée plus de 2 h après son heure d'émission."""
+    return live["predicted_at"] > live["issued_at_utc"] + ON_TIME
+
+
 def assemble(
     hourly: pd.DataFrame,
     test: pd.DataFrame | None,
@@ -168,10 +176,11 @@ def assemble(
     end: date,
 ) -> pd.DataFrame:
     """Une ligne par heure de [start, end] : réel, LightGBM, RTE, naïf, et l'origine de
-    notre prévision (« test » : rétrospective figée ; « production » : émise à 12:00 UTC).
+    notre prévision : « test » (rétrospective figée), « production » (émise à l'heure,
+    vers J 12:00 UTC) ou « en retard » (calculée après coup, voir ON_TIME).
 
     Le naïf est le réel 168 heures avant. Sur une heure présente dans les deux sources,
-    la production l'emporte.
+    la table des prévisions l'emporte sur le test.
     """
     df = hourly.copy()
     week_before = df[["ts_utc", "reel_mw"]].assign(
@@ -186,11 +195,11 @@ def assemble(
         ours.append(
             live[["ts_utc", "prediction_mw"]]
             .rename(columns={"prediction_mw": "lightgbm_mw"})
-            .assign(origine="production")
+            .assign(origine=is_late(live).map({True: "en retard", False: "production"}))
         )
     if ours:
-        both = pd.concat(ours).sort_values("origine")  # « production » avant « test »
-        df = df.merge(both.drop_duplicates("ts_utc", keep="first"), on="ts_utc", how="left")
+        both = pd.concat(ours).drop_duplicates("ts_utc", keep="last")  # le test est en premier
+        df = df.merge(both, on="ts_utc", how="left")
     else:
         df = df.assign(lightgbm_mw=float("nan"), origine=None)
 

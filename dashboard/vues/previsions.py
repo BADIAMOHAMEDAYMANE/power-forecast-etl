@@ -46,9 +46,11 @@ else:
         help="Mesure, jour après jour, si RTE publie sa prévision J-1 avant nous (cadrage, §5).",
     )
     first = day.iloc[0]
+    late = bool(data.is_late(day).any())
     st.caption(
         f"Calculée le {issued:%d/%m à %H:%M} (heure de Paris), modèle "
         f"{first['model_name']} v{first['model_version']}."
+        + (" **En retard** : elle aurait dû l'être la veille à 12:00 UTC." if late else "")
     )
 
 # --- période ---------------------------------------------------------------------------
@@ -89,7 +91,12 @@ else:
             "lors de l'évaluation unique, avec le modèle final."
         )
     if origins.get("production", 0):
-        notes.append(f"{origins['production']} h ont été **émises à 12:00 UTC**, en production.")
+        notes.append(f"{origins['production']} h ont été **émises à l'heure**, vers 12:00 UTC.")
+    if origins.get("en retard", 0):
+        notes.append(
+            f"{origins['en retard']} h ont été calculées **en retard**, avec une météo plus "
+            "récente que celle de midi : ce ne sont pas de vraies prévisions de la veille."
+        )
     if real_time:
         notes.append(
             f"Le réel est la mesure **temps réel** sur {real_time} h : la mesure consolidée, "

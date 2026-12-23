@@ -49,6 +49,7 @@ services:
   postgres:
     image: postgres:17
     container_name: power-postgres
+    restart: unless-stopped   # comme Airflow : la base revient seule quand Docker redémarre
     env_file: .env
     ports:
       # 127.0.0.1 : la base n'est joignable que depuis la machine hôte, pas depuis le réseau.

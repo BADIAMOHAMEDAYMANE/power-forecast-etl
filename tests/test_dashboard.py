@@ -37,14 +37,38 @@ def test_naive_is_the_same_hour_one_week_before_and_period_is_trimmed():
     assert (df["nature"] == "temps réel").all()
 
 
+def live_of(hours: pd.Series, predicted_at: str) -> pd.DataFrame:
+    """Prévisions du 18/12, à émettre le 17/12 à 12:00 UTC, calculées à `predicted_at`."""
+    return pd.DataFrame(
+        {
+            "ts_utc": hours,
+            "prediction_mw": 2.0,
+            "issued_at_utc": pd.Timestamp("2026-12-17T12:00Z"),
+            "predicted_at": pd.Timestamp(predicted_at),
+        }
+    )
+
+
 def test_production_forecast_wins_over_test_on_the_same_hour():
     hourly = hourly_of("2026-12-10", 24 * 9)
     hours = hourly["ts_utc"].iloc[-24:]
     test = pd.DataFrame({"ts_utc": hours, "lightgbm_mw": 1.0})
-    live = pd.DataFrame({"ts_utc": hours.iloc[:12], "prediction_mw": 2.0})
+    live = live_of(hours.iloc[:12], "2026-12-17T12:05Z")
     df = assemble(hourly, test, live, date(2026, 12, 18), date(2026, 12, 18))
     assert df["origine"].value_counts().to_dict() == {"production": 12, "test": 12}
     assert set(df.loc[df["origine"] == "production", "lightgbm_mw"]) == {2.0}
+
+
+def test_forecast_computed_after_the_fact_is_labelled_late():
+    hourly = hourly_of("2026-12-10", 24 * 9)
+    hours = hourly["ts_utc"].iloc[-24:]
+    for predicted_at, origin in [
+        ("2026-12-17T13:10Z", "production"),  # dernier réessai du DAG : encore à l'heure
+        ("2026-12-18T01:40Z", "en retard"),  # calculée le jour même : météo plus récente
+    ]:
+        live = live_of(hours, predicted_at)
+        df = assemble(hourly, None, live, date(2026, 12, 18), date(2026, 12, 18))
+        assert set(df["origine"]) == {origin}
 
 
 def test_scores_use_only_hours_where_every_forecast_is_known():
