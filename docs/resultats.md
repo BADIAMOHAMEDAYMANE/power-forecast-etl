@@ -18,7 +18,7 @@ Protocole : [cadrage](cadrage.md). Chaque chiffre vient d'un run MLflow (`make t
 
 ### Battre RTE ? Pas sur la même mesure
 
-Sur le tableau ci-dessus, LightGBM bat RTE. Mais ce n'est pas une comparaison équitable. **RTE prévoit la consommation telle qu'il la mesure en temps réel.** La consommation *consolidée*, publiée des semaines plus tard, est plus haute : **+784 MW en moyenne**, mesuré sur les mêmes quarts d'heure de septembre-octobre 2026. L'écart atteint +2 400 MW à 13 h et +1 160 MW à minuit. C'est exactement le profil du « biais » de RTE trouvé en validation ([sources](sources.md), piège 8). La cible du test est consolidée jusqu'au 31 octobre, puis temps réel :
+Sur le tableau ci-dessus, LightGBM bat RTE. Mais ce n'est pas une comparaison équitable. **RTE prévoit la consommation telle qu'il la mesure en temps réel.** La consommation *consolidée*, publiée des semaines plus tard, est plus haute : **+784 MW en moyenne**, mesuré sur les mêmes quarts d'heure de septembre-octobre 2026. L'écart atteint +2 400 MW à 13 h et +1 160 MW à minuit. Ce profil est très proche de celui du « biais » de RTE trouvé en validation ([sources](sources.md), piège 8). La cible du test est consolidée jusqu'au 31 octobre, puis temps réel :
 
 | Mesure de la cible | Période | Heures | LightGBM | RTE | Biais LightGBM | Biais RTE |
 |---|---|---|---|---|---|---|
@@ -27,7 +27,8 @@ Sur le tableau ci-dessus, LightGBM bat RTE. Mais ce n'est pas une comparaison é
 
 - Face à la consolidée, RTE paraît trop bas de 1,15 GW. Face à la mesure qu'il vise, son biais tombe à +0,2 GW.
 - LightGBM, qui se recale sur la dernière consommation connue, a peu de biais sur les deux mesures.
-- **Sur la même mesure, RTE fait mieux : 1,44 % contre 2,47 %.** Ces deux mois d'hiver sont aussi ceux où RTE était le plus fort en validation, donc l'écart mélange deux effets. Mais l'avantage apparent de LightGBM vient surtout de la mesure, pas du modèle.
+- **Sur la même mesure, RTE fait mieux : 1,44 % contre 2,47 %.** Ces deux mois ne représentent pas toute l'année : l'écart exact peut dépendre de la saison.
+- **L'effet de la mesure, lui, ne dépend pas de la saison.** Vérifié le 23/12/2026 sans effet de saison, sur les mêmes 2 928 mesures de septembre-octobre : la même prévision RTE fait 2,14 % d'erreur face à la consolidée (biais −606 MW), et 1,45 % face à la temps réel (+178 MW). Figure : `python scripts/figure_rte.py`.
 
 **Conclusion : LightGBM divise l'erreur du naïf par plus de trois, mais il ne bat pas RTE.** RTE dispose d'une meilleure météo et de bien plus de données. Désormais, les prévisions RTE sont comparées à la même mesure (D22).
 

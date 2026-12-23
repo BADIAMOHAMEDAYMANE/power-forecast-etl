@@ -25,19 +25,36 @@ LOOKBACK_DAYS = 120
 FORECAST_HISTORY_DAYS = 8
 
 
-def daily_window(run_day: date, lookback_days: int = LOOKBACK_DAYS) -> tuple[date, date]:
-    """Période [start, end] traitée par l'exécution quotidienne du jour `run_day`."""
-    return run_day - timedelta(days=lookback_days), run_day
+def today_utc() -> date:
+    return datetime.now(UTC).date()
 
 
 def tomorrow_utc() -> date:
     """Jour prévu par défaut : demain, en UTC (à Paris, après minuit, « demain » serait J+2)."""
-    return datetime.now(UTC).date() + timedelta(days=1)
+    return today_utc() + timedelta(days=1)
 
 
-def forecast_window(target_day: date) -> tuple[date, date]:
-    """Période [start, end] rechargée avant de prévoir `target_day` (J+1)."""
-    return target_day - timedelta(days=FORECAST_HISTORY_DAYS + 1), target_day
+def daily_window(
+    run_day: date, lookback_days: int = LOOKBACK_DAYS, today: date | None = None
+) -> tuple[date, date]:
+    """Période [start, end] traitée par l'exécution quotidienne du jour `run_day`.
+
+    Une exécution en retard va jusqu'à AUJOURD'HUI, pas jusqu'à `run_day` : les API ne
+    donnent que le présent. S'arrêter à `run_day` laisserait un trou entre la consommation
+    et la météo prévue, qui commence aujourd'hui (arrivé le 23/12/2026, après 3 jours d'arrêt).
+    """
+    return run_day - timedelta(days=lookback_days), max(run_day, today or today_utc())
+
+
+def forecast_window(target_day: date, today: date | None = None) -> tuple[date, date]:
+    """Période [start, end] rechargée avant de prévoir `target_day` (J+1), sans trou."""
+    start = target_day - timedelta(days=FORECAST_HISTORY_DAYS + 1)
+    return start, max(target_day, today or today_utc())
+
+
+def is_past(target_day: date, today: date | None = None) -> bool:
+    """Vrai si le jour à prévoir est déjà terminé : le « prévoir » n'aurait plus de sens."""
+    return target_day < (today or today_utc())
 
 
 def consumption_cutoff(target_day: date) -> pd.Timestamp:

@@ -24,11 +24,10 @@ DBT_BIN = "/opt/dbt-venv/bin/dbt"  # environnement Python séparé d'Airflow (D1
 
 
 def _window(dag_run):
-    """[start, end] traité par cette exécution : les 120 jours avant son jour UTC.
+    """[start, end] traité par cette exécution : des 120 jours avant son jour UTC jusqu'à
+    aujourd'hui (une exécution en retard rattrape donc aussi les jours suivants).
 
-    `run_after` est toujours renseigné (exécution planifiée ou manuelle), et une
-    exécution relancée plus tard garde le sien : relancer « hier » retraite la fenêtre
-    d'hier.
+    `run_after` est toujours renseigné (exécution planifiée ou manuelle).
     """
     from power_forecast.pipeline import daily_window
 

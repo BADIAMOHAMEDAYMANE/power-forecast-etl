@@ -28,8 +28,19 @@ DBT_BIN = "/opt/dbt-venv/bin/dbt"  # environnement Python séparé d'Airflow (D1
 
 
 def _target_day(dag_run):
-    """Le jour prévu : le lendemain du jour UTC de l'exécution (manuelle ou planifiée)."""
-    return dag_run.run_after.date() + timedelta(days=1)
+    """Le jour prévu : le lendemain du jour UTC de l'exécution (manuelle ou planifiée).
+
+    Après un arrêt, Airflow peut relancer une vieille exécution malgré catchup=False. Si
+    son jour est déjà passé, tout est sauté : rien à prévoir, et ce n'est pas une erreur.
+    """
+    from airflow.sdk.exceptions import AirflowSkipException
+
+    from power_forecast.pipeline import is_past
+
+    day = dag_run.run_after.date() + timedelta(days=1)
+    if is_past(day):
+        raise AirflowSkipException(f"Le {day:%d/%m/%Y} est déjà passé : rien à prévoir")
+    return day
 
 
 @dag(
